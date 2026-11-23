@@ -181,6 +181,7 @@ See [docs/experiment_design.md](docs/experiment_design.md).
 
 ## Documentation
 
+- [TASKS.md](TASKS.md): what's left and who does what (start here)
 - [docs/architecture.md](docs/architecture.md): component design and data flow
 - [docs/experiment_design.md](docs/experiment_design.md): methodology
 - [docs/development_guide.md](docs/development_guide.md): workflow and checklist
