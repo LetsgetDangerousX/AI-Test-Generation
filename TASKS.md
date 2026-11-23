@@ -18,7 +18,8 @@ follow too).
   - the `test-agent generate` demo CLI
   - 71 passing tests
   - all of this is in PR #1
-- **In progress:** the Sonnet experiment run (`results/sonnet/`), run by Sam.
+- **Done (Nov 22):** the Sonnet experiment run, committed in `results/sonnet/`
+  (160 jobs, 0 failures; tables and figures in `results/sonnet/analysis/`).
 - **Not started:** the Haiku run, the cross-model comparison, bug-type labels,
   the failure analysis, the report, the video, and the submission.
 
@@ -40,10 +41,10 @@ follow too).
 
 ## Sam
 
-- [ ] **Finish the Sonnet run.** It's running. If it stops (usage limit, crash), rerun
+- [x] **Finish the Sonnet run.** It's running. If it stops (usage limit, crash), rerun
       the same command; it resumes:
       `python scripts/run_experiment.py --run-id sonnet`
-- [ ] Run `python scripts/analyze_results.py results/sonnet`, check
+- [x] Run `python scripts/analyze_results.py results/sonnet`, check
       `results/sonnet/errors.jsonl` is empty, and commit `results/sonnet/`.
 - [ ] Merge PR #1 once someone has looked at it.
 - [ ] **Failure analysis (Sonnet):** read 10–15 runs in `results/sonnet/raw/<program>/rep*/`.
