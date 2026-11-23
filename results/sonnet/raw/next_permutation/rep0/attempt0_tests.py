@@ -1,0 +1,97 @@
+import itertools
+
+import pytest
+
+from next_permutation import next_permutation
+
+
+@pytest.mark.parametrize(
+    "perm, expected",
+    [
+        ([3, 2, 4, 1], [3, 4, 1, 2]),
+        ([1, 2], [2, 1]),
+        ([1, 2, 3], [1, 3, 2]),
+        ([1, 3, 2], [2, 1, 3]),
+        ([2, 1, 3], [2, 3, 1]),
+        ([2, 3, 1], [3, 1, 2]),
+        ([3, 1, 2], [3, 2, 1]),
+        ([1, 2, 3, 4], [1, 2, 4, 3]),
+        ([1, 4, 3, 2], [2, 1, 3, 4]),
+        ([1, 3, 4, 2], [1, 4, 2, 3]),
+        ([2, 4, 3, 1], [3, 1, 2, 4]),
+        ([4, 1, 3, 2], [4, 2, 1, 3]),
+        ([0, 1], [1, 0]),
+        ([-3, -1, -2], [-2, -3, -1]),
+        ([10, 20, 30], [10, 30, 20]),
+        ([1, 5, 4, 3, 2], [2, 1, 3, 4, 5]),
+        ([5, 1, 4, 3, 2], [5, 2, 1, 3, 4]),
+        ([1, 2, 5, 4, 3], [1, 3, 2, 4, 5]),
+        ([2, 1, 5, 4, 3], [2, 3, 1, 4, 5]),
+        ([1, 5, 3, 4, 2], [1, 5, 4, 2, 3]),
+    ],
+)
+def test_known_cases(perm, expected):
+    assert next_permutation(perm) == expected
+
+
+def test_pivot_swap_with_rightmost_larger():
+    # successor must be smallest element greater than pivot, not just any larger
+    assert next_permutation([1, 5, 3, 4, 2, 0][:5]) == [1, 5, 4, 2, 3]
+    assert next_permutation([2, 6, 5, 3, 1]) == [3, 1, 2, 5, 6]
+    assert next_permutation([2, 9, 4, 8, 7]) == [2, 9, 7, 4, 8]
+
+
+def test_suffix_reversed_after_swap():
+    assert next_permutation([1, 3, 5, 4, 2]) == [1, 4, 2, 3, 5]
+
+
+def test_does_not_mutate_input():
+    p = [3, 2, 4, 1]
+    next_permutation(p)
+    assert p == [3, 2, 4, 1]
+
+
+def test_returns_new_list():
+    p = [1, 2, 3]
+    r = next_permutation(p)
+    assert r is not p
+    assert isinstance(r, list)
+
+
+def test_result_same_length_and_elements():
+    p = [4, 7, 1, 9, 3]
+    r = next_permutation(p)
+    assert len(r) == len(p)
+    assert sorted(r) == sorted(p)
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 5, 6])
+def test_all_permutations_in_order(n):
+    perms = [list(t) for t in itertools.permutations(range(n))]
+    for a, b in zip(perms, perms[1:]):
+        assert next_permutation(a) == b
+
+
+def test_non_consecutive_values_all_perms():
+    vals = [-5, 0, 7, 100]
+    perms = [list(t) for t in itertools.permutations(sorted(vals))]
+    for a, b in zip(perms, perms[1:]):
+        assert next_permutation(a) == b
+
+
+def test_longer_list():
+    assert next_permutation([1, 2, 3, 4, 5, 6, 7, 8]) == [1, 2, 3, 4, 5, 6, 8, 7]
+    assert next_permutation([8, 7, 6, 5, 4, 3, 1, 2]) == [8, 7, 6, 5, 4, 3, 2, 1]
+
+
+def test_reverse_sorted_returns_none_or_raises():
+    # precondition violated: the implementation falls through
+    assert next_permutation([3, 2, 1]) is None
+
+
+def test_single_element_falls_through():
+    assert next_permutation([1]) is None
+
+
+def test_empty_falls_through():
+    assert next_permutation([]) is None

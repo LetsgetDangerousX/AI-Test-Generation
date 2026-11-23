@@ -1,0 +1,121 @@
+import pytest
+
+from node import Node
+from reverse_linked_list import reverse_linked_list
+
+
+def build(values):
+    """Build a list of Nodes; return (head, nodes)."""
+    nodes = [Node(value=v) for v in values]
+    for a, b in zip(nodes, nodes[1:]):
+        a.successor = b
+    # Ensure last node's successor is None
+    if nodes:
+        nodes[-1].successor = None
+    return (nodes[0] if nodes else None), nodes
+
+
+def to_list(head, limit=1000):
+    out = []
+    count = 0
+    while head is not None:
+        out.append(head.value)
+        head = head.successor
+        count += 1
+        assert count < limit, "cycle detected"
+    return out
+
+
+def test_none_returns_none():
+    assert reverse_linked_list(None) is None
+
+
+def test_single_node():
+    head, nodes = build([1])
+    result = reverse_linked_list(head)
+    assert result is nodes[0]
+    assert result.successor is None
+    assert to_list(result) == [1]
+
+
+def test_two_nodes():
+    head, nodes = build([1, 2])
+    result = reverse_linked_list(head)
+    assert result is nodes[1]
+    assert result.successor is nodes[0]
+    assert nodes[0].successor is None
+    assert to_list(result) == [2, 1]
+
+
+def test_three_nodes():
+    head, nodes = build([1, 2, 3])
+    result = reverse_linked_list(head)
+    assert result is nodes[2]
+    assert to_list(result) == [3, 2, 1]
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 10, 100, 500])
+def test_various_lengths(n):
+    values = list(range(n))
+    head, nodes = build(values)
+    result = reverse_linked_list(head)
+    assert result is nodes[-1]
+    assert to_list(result) == values[::-1]
+
+
+def test_pointer_identity_after_reverse():
+    head, nodes = build(["a", "b", "c", "d"])
+    result = reverse_linked_list(head)
+    assert result is nodes[3]
+    assert nodes[3].successor is nodes[2]
+    assert nodes[2].successor is nodes[1]
+    assert nodes[1].successor is nodes[0]
+    assert nodes[0].successor is None
+
+
+def test_old_head_becomes_tail():
+    head, nodes = build([1, 2, 3])
+    reverse_linked_list(head)
+    assert head.successor is None
+
+
+def test_double_reverse_restores_order():
+    head, nodes = build([1, 2, 3, 4, 5])
+    once = reverse_linked_list(head)
+    twice = reverse_linked_list(once)
+    assert twice is nodes[0]
+    assert to_list(twice) == [1, 2, 3, 4, 5]
+
+
+def test_values_unchanged():
+    head, nodes = build([7, 8, 9])
+    reverse_linked_list(head)
+    assert [n.value for n in nodes] == [7, 8, 9]
+
+
+def test_duplicate_values():
+    head, nodes = build([1, 1, 2, 2, 1])
+    result = reverse_linked_list(head)
+    assert result is nodes[4]
+    assert to_list(result) == [1, 2, 2, 1, 1]
+    assert result.successor is nodes[3]
+    assert result.successor.successor is nodes[2]
+
+
+def test_falsy_values_all_nodes_processed():
+    head, nodes = build([0, None, "", False])
+    result = reverse_linked_list(head)
+    assert result is nodes[3]
+    assert to_list(result) == [False, "", None, 0]
+
+
+def test_all_nodes_preserved():
+    head, nodes = build(list(range(6)))
+    result = reverse_linked_list(head)
+    seen = []
+    cur = result
+    while cur is not None:
+        seen.append(cur)
+        cur = cur.successor
+    assert len(seen) == 6
+    assert set(map(id, seen)) == set(map(id, nodes))
