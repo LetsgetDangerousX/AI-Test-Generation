@@ -75,6 +75,7 @@ def test_parse_driver_output_reads_last_line():
         "records": [
             {"kind": "collected", "nodeids": ["t"]},
             rec("t", "call", "passed"),
+            rec("t", "teardown", "passed"),
         ],
         "coverage": {
             "num_statements": 4,
@@ -121,7 +122,18 @@ def test_write_workspace(tmp_path):
     ).exists()
 
 
-@pytest.mark.parametrize("bad", ["../escape.py", "/etc/passwd"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../escape.py",
+        "/etc/passwd",
+        "..\\escape.py",
+        "C:\\escape.py",
+        "\\escape.py",
+        "C:escape.py",
+        "",
+    ],
+)
 def test_write_workspace_rejects_unsafe_paths(tmp_path, bad):
     ws = Workspace("m", "", {bad: "x"})
     with pytest.raises(ValueError):
@@ -206,3 +218,25 @@ def test_sandbox_end_to_end():
         "test_read_only_workspace": "passed",
         "test_hang_times_out": "timeout",
     }
+
+
+def test_passed_call_without_teardown_is_crashed():
+    records = [
+        {"kind": "collected", "nodeids": ["t"]},
+        rec("t", "setup", "passed"),
+        rec("t", "call", "passed"),
+        # process died during teardown: no teardown report
+    ]
+    outs, _ = aggregate_records(records)
+    assert outs[0].outcome == "crashed"
+
+
+def test_write_workspace_rejects_symlink_escape(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    ws_dir = tmp_path / "ws"
+    ws_dir.mkdir()
+    (ws_dir / "link").symlink_to(outside)
+    ws = Workspace("m", "", {"link/x.py": "x"})
+    with pytest.raises(ValueError, match="escapes"):
+        write_workspace(ws, ws_dir, select=None, coverage=False, settings=Settings())

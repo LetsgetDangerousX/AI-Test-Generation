@@ -58,7 +58,8 @@ follow too).
 
 ## Amber
 
-- [ ] **Haiku run** on your own Claude account. One-time setup:
+- [ ] **Haiku run** on your own Claude account. Pull the latest branch first: it
+      includes the resume-safety fixes from David's review. One-time setup:
       ```bash
       git pull && git switch experiment-pipeline   # or main after PR #1 merges
       python -m venv .venv && source .venv/bin/activate

@@ -101,3 +101,11 @@ def test_format_feedback_reports_collection_errors():
     )
     text = format_feedback(ValidationResult(True), run, SOURCE)
     assert "ImportError" in text and "No test passed" in text
+
+
+def test_timed_out_run_is_never_complete():
+    timed_out = result(outcomes(a="passed"))
+    timed_out = timed_out.__class__(**{**timed_out.__dict__, "timed_out": True})
+    assert not is_complete(SuiteRun(timed_out, FULL))
+    errored = result(outcomes(a="passed"), sandbox_error="docker exited 1")
+    assert not is_complete(SuiteRun(errored, FULL))

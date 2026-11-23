@@ -52,6 +52,8 @@ class LoopResult:
 def is_complete(run: SuiteRun) -> bool:
     """Every test passes, there are tests, and coverage is 100%."""
     result = run.correct
+    if result.timed_out or result.sandbox_error:
+        return False
     if not result.outcomes or result.not_passed or result.collection_errors:
         return False
     cov = run.coverage

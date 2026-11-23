@@ -25,7 +25,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from test_agent.evaluation.metrics import METRIC_COLUMNS, summarize
+from test_agent.evaluation.metrics import (
+    METRIC_COLUMNS,
+    relative_mutation_scores,
+    summarize,
+)
 
 ORDER = ["manual", "one_shot", "iterative"]
 COLORS = {"manual": "#2a78d6", "one_shot": "#eb6834", "iterative": "#1baf7a"}
@@ -60,27 +64,14 @@ def load(run_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     return suites, llm
 
 
-def add_relative_mutation(suites: pd.DataFrame) -> None:
-    """Mutation score relative to the mutants that ANY suite in the run kills.
-
-    Mutants no suite kills are likely equivalent (or very hard); leaving them
-    out makes the score comparable across programs. Added in place.
-    """
+def add_relative_mutation(suites: pd.DataFrame, run_dir: Path) -> None:
+    """Add ``relative_mutation_score`` in place (see ``relative_mutation_scores``)."""
     if "killed_mutants" not in suites:
         return
-    killable: dict[str, set[str]] = {}
-    for bench, group in suites.groupby("benchmark"):
-        killable[bench] = set().union(
-            *(k for k in group.killed_mutants if isinstance(k, list))
-        )
-
-    def relative(row) -> float:
-        killed, pool = row.killed_mutants, killable[row.benchmark]
-        if not isinstance(killed, list) or not pool:
-            return float("nan")
-        return len(set(killed) & pool) / len(pool)
-
-    suites["relative_mutation_score"] = suites.apply(relative, axis=1)
+    generated = {}
+    for path in (run_dir / "raw").glob("*/mutants.json"):
+        generated[path.parent.name] = [m["id"] for m in json.loads(path.read_text())]
+    suites["relative_mutation_score"] = relative_mutation_scores(suites, generated)
 
 
 def sign_test(wins: int, losses: int) -> float:
@@ -228,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(exist_ok=True)
 
     suites, llm = load(args.run_dir)
-    add_relative_mutation(suites)
+    add_relative_mutation(suites, args.run_dir)
     summary = summarize(suites, ["approach"])
     if "relative_mutation_score" in suites:
         rel = suites.groupby("approach")["relative_mutation_score"].mean()

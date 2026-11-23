@@ -3,7 +3,11 @@
 import pandas as pd
 import pytest
 
-from test_agent.evaluation.metrics import compute_metrics, summarize
+from test_agent.evaluation.metrics import (
+    compute_metrics,
+    relative_mutation_scores,
+    summarize,
+)
 from test_agent.execution.suite_run import SuiteRun
 from test_agent.execution.test_runner import Coverage
 
@@ -99,3 +103,39 @@ def test_summarize_groups_and_handles_unmeasured():
     assert s.loc["x", "detection_rate"] == 1.0  # the None row is excluded
     assert s.loc["x", "n_unmeasured"] == 1 and s.loc["x", "n_suites"] == 2
     assert s.loc["y", "detection_rate"] == 0.0
+
+
+def test_relative_mutation_ignores_unmeasured_mutants():
+    df = pd.DataFrame(
+        [
+            # suite A killed m1, m2; m3 was never measured (infrastructure error)
+            {
+                "benchmark": "b",
+                "killed_mutants": ["m1", "m2"],
+                "measured_mutants": ["m1", "m2"],
+                "mutants_total": 2,
+            },
+            # suite B killed m3 and measured everything
+            {
+                "benchmark": "b",
+                "killed_mutants": ["m3"],
+                "measured_mutants": ["m1", "m2", "m3"],
+                "mutants_total": 3,
+            },
+        ]
+    )
+    scores = relative_mutation_scores(df).tolist()
+    assert scores[0] == 1.0  # pool {m1,m2,m3} intersected with measured {m1,m2}
+    assert scores[1] == pytest.approx(1 / 3)
+
+
+def test_relative_mutation_legacy_records_need_full_measurement():
+    df = pd.DataFrame(
+        [
+            {"benchmark": "b", "killed_mutants": ["m1"], "mutants_total": 2},
+            {"benchmark": "b", "killed_mutants": ["m2"], "mutants_total": 1},
+        ]
+    )
+    scores = relative_mutation_scores(df, {"b": ["m1", "m2"]}).tolist()
+    assert scores[0] == 0.5
+    assert pd.isna(scores[1])  # measured fewer than generated: unknown which

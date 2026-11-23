@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 
+from test_agent.agent import prompts
 from test_agent.agent.llm import make_client
 from test_agent.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from test_agent.benchmarks import load_benchmarks, source_commit
@@ -33,6 +34,15 @@ from test_agent.config.settings import load_settings
 from test_agent.execution.test_runner import SandboxRunner
 from test_agent.experiment import run_llm, run_manual, save_raw
 from test_agent.mutation import generate_mutants
+from test_agent.run_state import (
+    IncompatibleRunError,
+    append_job,
+    check_fingerprint,
+    job_key,
+    load_records,
+    run_fingerprint,
+    write_records,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -47,16 +57,6 @@ def git_commit() -> str:
         text=True,
     ).stdout.strip()
     return proc.stdout.strip() + ("-dirty" if dirty else "")
-
-
-def done_jobs(records_path: Path) -> set[tuple[str, str, int]]:
-    if not records_path.exists():
-        return set()
-    done = set()
-    for line in records_path.read_text().splitlines():
-        r = json.loads(line)
-        done.add((r["benchmark"], r["approach"], r["rep"]))
-    return done
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -86,16 +86,42 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    # Mutants and the fingerprint cover ALL benchmarks, so running a subset
+    # first and the rest later is still one consistent run.
+    all_benchmarks = load_benchmarks()
     benchmarks = load_benchmarks(names=args.benchmarks)
     # The same mutants for every approach: deterministic from source and seed.
     mutants = {
         b.name: generate_mutants(
             b.correct_source, settings.max_mutants, settings.random_seed
         )
-        for b in benchmarks
+        for b in all_benchmarks
     }
-    for name, ms in mutants.items():
-        save_raw(raw / name / "mutants.json", [m.__dict__ for m in ms])
+
+    records_path = out / "records.jsonl"
+    records, dropped = load_records(records_path)
+    fingerprint = run_fingerprint(
+        settings.to_record(),
+        prompt_version=PROMPT_VERSION,
+        prompts_source=Path(prompts.__file__).read_text(),
+        sandbox_image_id=image,
+        quixbugs_commit=source_commit(),
+        benchmark_sources={
+            b.name: [b.correct_source, b.buggy_source, *b.manual_test_files.values()]
+            for b in all_benchmarks
+        },
+        mutant_sources={n: [m.source for m in ms] for n, ms in mutants.items()},
+    )
+    try:
+        check_fingerprint(out, fingerprint, has_records=records_path.exists())
+    except IncompatibleRunError as exc:
+        print(f"Refusing to resume: {exc}", file=sys.stderr)
+        return 2
+    if dropped:
+        print("Dropping rows of interrupted jobs; they will be re-run.")
+        write_records(records_path, records)
+    for b in benchmarks:
+        save_raw(raw / b.name / "mutants.json", [m.__dict__ for m in mutants[b.name]])
 
     config = {
         "started_at": datetime.now(UTC).isoformat(),
@@ -109,14 +135,13 @@ def main(argv: list[str] | None = None) -> int:
         "python": platform.python_version(),
         "benchmarks": [b.name for b in benchmarks],
         "approaches": args.approaches,
-        "mutants_per_benchmark": {n: len(ms) for n, ms in mutants.items()},
+        "mutants_per_benchmark": {b.name: len(mutants[b.name]) for b in benchmarks},
     }
     (out / f"config-{datetime.now(UTC):%Y%m%dT%H%M%S}.json").write_text(
         json.dumps(config, indent=2)
     )
 
-    records_path = out / "records.jsonl"
-    done = done_jobs(records_path)
+    done = {job_key(r) for r in records}
     jobs = []
     for b in benchmarks:
         if "manual" in args.approaches and (b.name, "manual", 0) not in done:
@@ -164,9 +189,8 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 print(f"[{i}/{len(jobs)}] {kind} {bench.name} rep{rep}: ERROR {exc!r}")
                 continue
-            with lock, open(records_path, "a") as f:
-                for row in rows:
-                    f.write(json.dumps(row) + "\n")
+            with lock:
+                append_job(records_path, rows)
             final = rows[-1]
             print(
                 f"[{i}/{len(jobs)}] {kind} {bench.name} rep{rep}: "

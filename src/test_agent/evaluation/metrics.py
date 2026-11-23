@@ -41,6 +41,7 @@ class SuiteMetrics:
     mutants_killed: int | None = None
     mutation_score: float | None = None
     killed_mutants: list[str] | None = None
+    measured_mutants: list[str] | None = None
 
     def to_record(self) -> dict:
         record = asdict(self)
@@ -93,7 +94,44 @@ def _mutation_fields(kills: dict[str, bool | None] | None) -> dict:
         "mutants_killed": len(killed),
         "mutation_score": len(killed) / len(measured) if measured else None,
         "killed_mutants": killed,
+        "measured_mutants": sorted(measured),
     }
+
+
+def relative_mutation_scores(
+    df: pd.DataFrame, generated: dict[str, list[str]] | None = None
+) -> pd.Series:
+    """Mutation score relative to the mutants that ANY suite kills.
+
+    Per benchmark, the pool is the union of mutants killed by any suite in
+    ``df``. Each suite is scored only on the pool mutants it actually
+    measured (infrastructure failures are neither kills nor survivals).
+    Records without ``measured_mutants`` (older runs) count as having
+    measured every generated mutant only if ``mutants_total`` matches
+    ``generated``; otherwise their score is NaN.
+    """
+    pools: dict[str, set[str]] = {}
+    for bench, group in df.groupby("benchmark"):
+        pools[bench] = set().union(
+            *(set(k) for k in group["killed_mutants"] if isinstance(k, list))
+        )
+
+    def score(row) -> float:
+        killed = row.get("killed_mutants")
+        if not isinstance(killed, list):
+            return float("nan")
+        measured = row.get("measured_mutants")
+        if not isinstance(measured, list):
+            ids = (generated or {}).get(row["benchmark"])
+            if ids is None or row.get("mutants_total") != len(ids):
+                return float("nan")
+            measured = ids
+        pool = pools[row["benchmark"]] & set(measured)
+        if not pool:
+            return float("nan")
+        return len(set(killed) & pool) / len(pool)
+
+    return df.apply(score, axis=1)
 
 
 METRIC_COLUMNS = [

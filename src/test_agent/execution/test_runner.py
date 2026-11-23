@@ -28,7 +28,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from test_agent.config.settings import Settings
 
@@ -126,7 +126,8 @@ def _final_outcome(reports: list[dict]) -> tuple[str, str]:
             return (TIMEOUT if "Timeout >" in msg else FAILED), msg
     if any(r["outcome"] == "skipped" for r in reports):
         return SKIPPED, ""
-    if any(r["when"] == "call" and r["outcome"] == "passed" for r in reports):
+    whens = {r["when"] for r in reports}
+    if "call" in whens and "teardown" in whens:
         return PASSED, ""
     return CRASHED, "test started but did not finish (process killed?)"
 
@@ -209,10 +210,24 @@ def docker_command(settings: Settings, workdir: Path, name: str) -> list[str]:
 
 
 def _safe_relative(path: str) -> PurePosixPath:
-    p = PurePosixPath(path)
-    if p.is_absolute() or ".." in p.parts or not p.parts:
+    """A workspace-relative POSIX path; rejects anything that could escape.
+
+    Checked under both POSIX and Windows rules, so ``..\\x``, ``C:\\x`` and
+    ``\\x`` are rejected on every platform.
+    """
+    posix, win = PurePosixPath(path), PureWindowsPath(path)
+    if (
+        not path
+        or "\\" in path
+        or posix.is_absolute()
+        or win.is_absolute()
+        or win.drive
+        or win.root
+        or ".." in posix.parts
+        or ".." in win.parts
+    ):
         raise ValueError(f"unsafe workspace path: {path!r}")
-    return p
+    return posix
 
 
 def write_workspace(
@@ -228,8 +243,11 @@ def write_workspace(
     files = {f"{workspace.module_name}.py": workspace.module_source}
     files.update(workspace.support_files)
     files.update(workspace.test_files)
+    root = directory.resolve()
     for rel, content in files.items():
         target = directory / _safe_relative(rel)
+        if not target.resolve().is_relative_to(root):
+            raise ValueError(f"workspace path escapes the workspace: {rel!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
     config = {
