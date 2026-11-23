@@ -1,16 +1,122 @@
-"""Metrics: measures the quality of test suites for the experiments.
+"""Metrics: test validity, coverage, and bug detection for one suite.
 
-Status: placeholder. Nothing here is implemented yet, and no experimental
-results exist.
+Pure functions over sandbox results. This module never calls the LLM or runs
+tests. Every approach is measured with the same ``compute_metrics``.
 
-Future responsibilities:
-    * Calculate test validity: the fraction of generated tests that are
-      syntactically valid, collectable, and pass on the correct implementation.
-    * Calculate statement and branch coverage on the correct implementation.
-    * Calculate bug detection rates: the fraction of buggy implementations for
-      which at least one valid test fails.
-    * Aggregate per-run results into tables (pandas) for analysis.
-    * Support comparisons between the three strategies: manual tests
-      (Baseline A), one-shot LLM tests (Baseline B), and iterative LLM tests
-      with execution feedback (Experimental).
+Definitions:
+    * valid test: collected by pytest and passes on the correct version.
+    * validity: valid tests / collected tests (0 if nothing was collected).
+    * coverage: line and branch coverage of the correct version by the
+      valid tests only (0 if there are none).
+    * detected: at least one valid test does not pass on the buggy version
+      (fails, errors, times out, or crashes). ``None`` if the buggy run hit an
+      infrastructure error, so it is neither a detection nor a miss.
+    * mutation score: killed mutants / measured mutants, where a mutant is
+      killed if at least one valid test does not pass on it (see
+      ``test_agent.mutation``). ``None`` when mutants were not run.
 """
+
+from collections import Counter
+from dataclasses import asdict, dataclass
+
+import pandas as pd
+
+from test_agent.execution.suite_run import SuiteRun
+
+
+@dataclass(frozen=True)
+class SuiteMetrics:
+    """The measurements for one test suite on one benchmark."""
+
+    total_tests: int
+    valid_tests: int
+    validity: float
+    collection_error: bool
+    line_coverage: float
+    branch_coverage: float
+    detected: bool | None
+    tests_failing_on_buggy: int
+    outcome_counts: dict[str, int]
+    mutants_total: int | None = None
+    mutants_killed: int | None = None
+    mutation_score: float | None = None
+    killed_mutants: list[str] | None = None
+
+    def to_record(self) -> dict:
+        record = asdict(self)
+        counts = record.pop("outcome_counts")
+        record.update({f"n_{k}": v for k, v in counts.items()})
+        return record
+
+
+def compute_metrics(
+    run: SuiteRun, mutation_kills: dict[str, bool | None] | None = None
+) -> SuiteMetrics:
+    """Compute every metric from one suite's sandbox (and mutant) results."""
+    correct = run.correct
+    total = len(correct.outcomes)
+    valid = run.valid_ids
+    cov = run.coverage
+
+    detected: bool | None
+    failing = 0
+    if not valid:
+        detected = False
+    elif run.buggy is None or (run.buggy.sandbox_error and not run.buggy.timed_out):
+        detected = None
+    else:
+        on_buggy = {o.nodeid: o.outcome for o in run.buggy.outcomes}
+        failing = sum(1 for nodeid in valid if on_buggy.get(nodeid) != "passed")
+        detected = failing > 0
+
+    return SuiteMetrics(
+        total_tests=total,
+        valid_tests=len(valid),
+        validity=len(valid) / total if total else 0.0,
+        collection_error=bool(correct.collection_errors) or total == 0,
+        line_coverage=cov.line_rate if (cov and valid) else 0.0,
+        branch_coverage=cov.branch_rate if (cov and valid) else 0.0,
+        detected=detected,
+        tests_failing_on_buggy=failing,
+        outcome_counts=dict(Counter(o.outcome for o in correct.outcomes)),
+        **_mutation_fields(mutation_kills),
+    )
+
+
+def _mutation_fields(kills: dict[str, bool | None] | None) -> dict:
+    if kills is None:
+        return {}
+    measured = {m: k for m, k in kills.items() if k is not None}
+    killed = sorted(m for m, k in measured.items() if k)
+    return {
+        "mutants_total": len(measured),
+        "mutants_killed": len(killed),
+        "mutation_score": len(killed) / len(measured) if measured else None,
+        "killed_mutants": killed,
+    }
+
+
+METRIC_COLUMNS = [
+    "validity",
+    "line_coverage",
+    "branch_coverage",
+    "detected",
+    "mutation_score",
+]
+
+
+def summarize(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Mean of each metric per group (``detected`` becomes the detection rate).
+
+    Rows whose ``detected`` is missing (infrastructure errors) are excluded
+    from the detection rate only, and counted in ``n_unmeasured``.
+    """
+    data = df.copy()
+    data["detected"] = data["detected"].astype("float")
+    columns = [c for c in METRIC_COLUMNS if c in data]
+    data[columns] = data[columns].astype("float")
+    grouped = data.groupby(by)
+    out = grouped[columns].mean()
+    out["n_suites"] = grouped.size()
+    out["n_unmeasured"] = grouped["detected"].apply(lambda s: int(s.isna().sum()))
+    return out.rename(columns={"detected": "detection_rate"}).reset_index()

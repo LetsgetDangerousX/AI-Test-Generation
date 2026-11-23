@@ -100,7 +100,9 @@ Package layout: `src/test_agent/` (src layout, import as `test_agent`).
   existing dependency is clearly inadequate, and explain why in the change.
 - When adding a dependency, update **both** `pyproject.toml` and
   `requirements.txt`.
-- No LLM SDK has been chosen. Do not add one without a team decision.
+- The team chose Claude, called through the Claude Code CLI (`claude -p`, see
+  `test_agent.agent.llm`), so no LLM SDK is a dependency. Do not add one, or
+  change provider or model for the experiment, without a team decision.
 
 ## Integrity of results and the report
 
