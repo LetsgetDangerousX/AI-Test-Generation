@@ -1,7 +1,8 @@
 # Architecture
 
-> Status: **planned design.** None of the components below are implemented yet.
-> This document describes how they are intended to work and fit together.
+> Status: **implemented.** The section "As built" at the end records the
+> concrete choices (Claude CLI, Docker sandbox, QuixBugs) and where each
+> component lives.
 
 ## Pipeline
 
@@ -121,3 +122,27 @@ reading the environment themselves.
 - Each experiment run writes raw records (per function, per approach, per
   iteration) and aggregated metrics to `results/`, along with the settings and
   model details used.
+
+## As built
+
+| Component | Module | Notes |
+| --- | --- | --- |
+| AST Analyzer | `analyzer/code_analyzer.py` | `analyze_source` → `ModuleInfo` / `FunctionInfo`; `describe` summarizes it for the prompt. Module-level string literals (QuixBugs keeps old code in them) are hidden from the prompt; line numbers are kept so feedback can cite them. |
+| LLM interface | `agent/llm.py` | `LLMClient` protocol. `ClaudeCLIClient` runs `claude -p` with no tools, no settings files, no MCP servers, no session persistence, in an empty temp directory, and retries on failure. `FakeLLMClient` for tests. The CLI exposes no temperature or seed. |
+| Prompts | `agent/prompts.py` | `PROMPT_VERSION` is recorded with every result. A revision prompt is the generation prompt plus the previous tests and the feedback. |
+| Generator | `agent/test_generator.py` | Extracts the longest fenced code block. |
+| Test Validator | `agent/validator.py` | Lives in `agent`. Statically invalid files are not run; their errors go back as feedback. |
+| Runner | `execution/test_runner.py` + `docker/sandbox/` | One disposable container per run. The in-container driver runs pytest in a child process with a plugin that streams one JSON line per test phase, so results survive crashes. Outcomes: passed, failed, error, timeout, skipped, crashed. |
+| Shared suite runs | `execution/suite_run.py` | `run_on_correct` (all the feedback loop sees) and `run_full` (adds the buggy version, used only for measurement). |
+| Feedback Loop | `agent/feedback_loop.py` | Attempt 0 is the one-shot suite. Stops when all tests pass with 100% line and branch coverage, or after `max_revision_attempts` revisions. The final suite is the last attempt. |
+| Mutation analysis | `mutation.py`, `execution/suite_run.run_mutants` | Six AST operators (AOR, ROR, LCR, UOD, CRP, SDL) inside function bodies, deduplicated, capped at `max_mutants` per program with a fixed seed. Mutant runs stop at the first failing test. Only measurement uses them. |
+| Metrics | `evaluation/metrics.py` | `compute_metrics` (per suite) and `summarize` (pandas). |
+| Orchestration | `experiment.py`, `scripts/run_experiment.py` | Every attempt of every LLM run is evaluated after the loop ends, giving per-iteration curves. Results are appended to `records.jsonl`; reruns resume. |
+
+Security notes: the sandbox runs with `--network none`, `--read-only`, a 64 MB
+tmpfs, memory/CPU/PID/open-file/file-size limits, `--cap-drop ALL`,
+`no-new-privileges`, and user 65534, with only the workspace mounted
+read-only and no environment variables passed. The JSON the container
+prints is trusted as a report; a deliberately malicious test could forge it,
+which is acceptable for LLM-written (not adversarial) tests and is listed as a
+limitation.

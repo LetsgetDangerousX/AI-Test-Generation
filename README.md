@@ -2,17 +2,16 @@
 
 **CS440: Introduction to Artificial Intelligence, Final Project, Group 7**
 
-> **Status: scaffold only.** The repository structure, packaging, tooling, and
-> documentation are in place. None of the agent's pipeline stages are
-> implemented yet, and no experiments have been run. See
-> [Current development status](#current-development-status).
+> **Status:** the agent, the sandbox, the benchmark suite, and the experiment
+> harness are implemented and tested. Experiment results live in `results/`
+> once the experiment has been run; this README contains no results.
 
 ## Project overview
 
-We are building an AI agent that analyzes Python source code and automatically
-generates pytest unit tests. Unlike one-shot generation, the agent runs its
-generated tests in an isolated environment, reads the results, and revises the
-tests over several rounds.
+An AI agent that analyzes Python source code and automatically generates
+pytest unit tests. Unlike one-shot generation, the agent runs its generated
+tests in an isolated Docker sandbox, reads the results (failures, uncovered
+lines and branches), and revises the tests over several rounds.
 
 ## Research question
 
@@ -20,136 +19,112 @@ tests over several rounds.
 > and bug detection compared with one-shot LLM test generation and traditional
 > baseline testing?
 
-We compare three approaches:
+| Approach         | Description                                            |
+| ---------------- | ------------------------------------------------------ |
+| **Baseline A**   | Manually written tests (the QuixBugs test suite)       |
+| **Baseline B**   | One-shot LLM-generated tests (attempt 0 of each run)   |
+| **Experimental** | Iterative LLM-generated tests with execution feedback  |
 
-| Approach         | Description                                         |
-| ---------------- | --------------------------------------------------- |
-| **Baseline A**   | Manually written tests                              |
-| **Baseline B**   | One-shot LLM-generated tests                        |
-| **Experimental** | Iterative LLM-generated tests with execution feedback |
+## Features
 
-## Planned features
-
-All features below are **planned** and not yet implemented.
-
-1. Analyze Python functions using Abstract Syntax Trees (AST).
-2. Generate pytest test cases using an LLM (provider to be chosen).
-3. Execute generated tests in an isolated environment.
-4. Analyze test execution results.
-5. Iteratively improve generated tests based on execution feedback.
-6. Evaluate tests against correct and intentionally buggy implementations.
-7. Measure test validity, code coverage, and bug detection rates.
+1. Static AST analysis of the code under test (signatures, branches, loops,
+   raised exceptions, recursion, generators). It never imports the code.
+2. Test generation with Claude through the Claude Code CLI, behind a small
+   provider interface (a deterministic fake is used in unit tests).
+3. Static validation of the generated test file (parses, has tests, imports
+   only what exists in the sandbox).
+4. Sandboxed execution in Docker: no network, read-only filesystem, CPU,
+   memory, process and file-size limits, per-test and whole-run timeouts, no
+   host environment or credentials.
+5. A feedback loop that sends failures and uncovered lines/branches from the
+   **correct** implementation back to the LLM, up to N revisions.
+6. Evaluation on the 40 QuixBugs programs (correct and buggy versions).
+7. Metrics: test validity, line and branch coverage, bug detection, mutation
+   score, plus LLM calls, tokens, and cost; tables and figures for the report.
 
 ## Architecture overview
 
 ```
 Source Code → AST Analyzer → LLM Test Generator → Test Validator
-            → Isolated Test Runner → Feedback Loop → Metrics Collector
+            → Docker Sandbox Runner → Feedback Loop → Metrics
                                           │
-                                          └──► (revise tests, up to N attempts)
+                                          └──► (revise tests, up to N times)
 ```
 
-| Package                   | Responsibility                                        |
-| ------------------------- | ----------------------------------------------------- |
-| `test_agent.analyzer`     | Static AST analysis of the code under test            |
-| `test_agent.agent`        | LLM test generation and the execution-feedback loop   |
-| `test_agent.execution`    | Sandboxed execution of generated (untrusted) tests    |
-| `test_agent.evaluation`   | Validity, coverage, and bug-detection metrics         |
-| `test_agent.config`       | Application, execution, and experiment settings       |
+| Module                                 | Responsibility                                     |
+| -------------------------------------- | -------------------------------------------------- |
+| `test_agent.analyzer.code_analyzer`    | Static AST analysis                                |
+| `test_agent.agent.llm`                 | LLM interface: Claude CLI client and a fake        |
+| `test_agent.agent.prompts`             | Versioned prompt templates                         |
+| `test_agent.agent.test_generator`      | LLM call and code extraction                       |
+| `test_agent.agent.validator`           | Static checks on generated tests                   |
+| `test_agent.agent.feedback_loop`       | Generate → run → revise loop                       |
+| `test_agent.execution.test_runner`     | Docker sandbox runner                              |
+| `test_agent.execution.suite_run`       | Same runs for every approach (correct, then buggy) |
+| `test_agent.evaluation.metrics`        | Validity, coverage, detection, summaries           |
+| `test_agent.benchmarks`                | Loads the QuixBugs benchmark suite                 |
+| `test_agent.mutation`                  | Generates mutants for mutation analysis            |
+| `test_agent.experiment`                | Runs and records each approach                     |
+| `docker/sandbox/`                      | Sandbox image, in-container driver and plugin      |
 
-Generated tests are treated as **untrusted code** and will only run inside an
-isolated sandbox. See [docs/architecture.md](docs/architecture.md).
+See [docs/architecture.md](docs/architecture.md).
 
 ## Repository structure
 
 ```
 .
 ├── src/test_agent/         # Application package (src layout)
-│   ├── main.py             # CLI entry point
-│   ├── analyzer/           # AST code analyzer
-│   ├── agent/              # Test generator and feedback loop
-│   ├── execution/          # Isolated test runner
-│   ├── evaluation/         # Metrics
-│   └── config/             # Settings
+├── docker/sandbox/         # Sandbox image for untrusted tests
 ├── benchmarks/
-│   ├── correct/            # Reference implementations
-│   ├── buggy/              # Intentionally buggy variants
-│   └── manual_tests/       # Baseline A: hand-written tests
+│   ├── correct/            # QuixBugs correct programs (verbatim)
+│   ├── buggy/              # QuixBugs buggy programs (verbatim)
+│   ├── manual_tests/       # Baseline A: QuixBugs tests (imports adapted)
+│   ├── support/node.py     # Node class used by the graph programs
+│   └── manifest.json       # Programs, specs, QuixBugs commit
+├── scripts/
+│   ├── import_quixbugs.py  # Rebuilds benchmarks/ from a QuixBugs checkout
+│   ├── run_experiment.py   # Runs the experiment
+│   └── analyze_results.py  # Tables and figures from a run
 ├── tests/                  # Tests for this project's own code
-├── experiments/            # Experiment configurations
 ├── results/                # Experiment outputs (raw and aggregated)
-├── scripts/                # Experiment entry points
-├── docs/                   # Architecture, experiment design, dev guide
-├── pyproject.toml          # Packaging, pytest, coverage, and Ruff config
-├── requirements.txt        # Pinned dependency ranges for submission
-└── .env.example            # Template for local configuration (no secrets)
+└── docs/                   # Architecture, experiment design, dev guide
 ```
 
 ## Prerequisites
 
-- Python **3.11 or newer** (`python3 --version`)
-- `pip` and `git`
-- Later, for isolated execution: a container runtime such as Docker (not needed yet)
+- Python **3.11 or newer**
+- **Docker** (Docker Desktop on macOS/Windows), running
+- The **Claude Code CLI** (`claude`), logged in with a Claude account. Only
+  needed to generate tests; the unit tests do not need it.
 
 ## Installation
-
-### 1. Clone the repository
 
 ```bash
 git clone https://github.com/sambrossard/CS440-FInal-Project.git
 cd CS440-FInal-Project
-```
-
-### 2. Create and activate a virtual environment
-
-macOS / Linux:
-
-```bash
 python3 -m venv .venv
-source .venv/bin/activate
-```
-
-Windows (PowerShell):
-
-```powershell
-py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-### 3. Install dependencies
-
-```bash
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -e .
+docker build -t cs440-test-agent-sandbox:1 docker/sandbox
 ```
 
-`pip install -e .` installs the `test_agent` package in editable mode so imports
-work from anywhere. (Alternatively, `python -m pip install -e ".[dev]"` installs
-the package and the development tools in one step.)
-
-### 4. Optional: local configuration
-
-```bash
-cp .env.example .env
-```
-
-All settings have safe defaults, so no `.env` file or API key is needed today.
-**Never commit `.env` or real credentials.**
+Optional: `cp .env.example .env` to change the model, limits, or repetitions.
+To run the experiment on a separate Claude account, log it in once with
+`CLAUDE_CONFIG_DIR=~/.claude-cs440 claude` (then `/login`) and set
+`TEST_AGENT_CLAUDE_CONFIG_DIR=~/.claude-cs440` in `.env`.
+**Never commit `.env`.**
 
 ## Running tests
 
 ```bash
-python -m pytest
-```
-
-With coverage:
-
-```bash
+python -m pytest            # no API key or network needed
 python -m pytest --cov
 ```
 
-The test suite requires no LLM API key and no network access.
+The Docker end-to-end test (`-m docker`) runs when Docker and the sandbox
+image are available and is skipped otherwise.
 
 ## Running linting
 
@@ -158,63 +133,71 @@ ruff check .
 ruff format --check .
 ```
 
-To apply fixes automatically: `ruff check --fix .` and `ruff format .`.
-
-## Running the application
+## Running the agent on one file (demo)
 
 ```bash
-test-agent                                        # or: python -m test_agent.main
-python scripts/run_experiment.py --approach iterative
+test-agent generate path/to/module.py --out test_module.py
 ```
 
-Both entry points are placeholders and only report that the pipeline is not
-implemented yet.
+It prints each attempt (tests passing, line and branch coverage) and writes
+the final test file.
 
-## Current development status
+## Running the experiment
 
-| Component                         | Status             |
-| --------------------------------- | ------------------ |
-| Repository structure and tooling  | ✅ Implemented      |
-| Configuration loading (`settings`) | ✅ Minimal (defaults + env vars) |
-| AST code analyzer                 | ⏳ Planned          |
-| LLM test generator                | ⏳ Planned (provider not chosen) |
-| Feedback loop                     | ⏳ Planned          |
-| Isolated test runner              | ⏳ Planned          |
-| Metrics                           | ⏳ Planned          |
-| Benchmark suite                   | ⏳ Planned          |
-| Experiments and results           | ⏳ Not started      |
+```bash
+# Pilot on two programs, one repetition
+python scripts/run_experiment.py --run-id pilot --benchmarks gcd lis --reps 1
 
-The current tests only check that modules import and configuration loads.
-They do not show that any pipeline functionality works.
+# Full experiment: 40 programs, manual + LLM, repetitions from settings (3)
+python scripts/run_experiment.py --run-id main
 
-## Planned experimental evaluation
+# Tables and figures
+python scripts/analyze_results.py results/main
+```
 
-Each approach will be applied to a benchmark set of Python functions. Each
-function has a correct implementation and one or more intentionally buggy
-variants. For each resulting test suite we plan to measure:
+Re-running the same `--run-id` resumes and skips finished jobs. Each run
+records its settings, model, prompt version, sandbox image ID, QuixBugs commit,
+and repository commit in `results/<run-id>/config-*.json`, and keeps every
+prompt, response, generated test file, and sandbox result in `raw/`.
 
-- **Test validity:** the fraction of tests that are well-formed and pass on the
-  correct implementation.
-- **Code coverage:** statement and branch coverage of the correct implementation.
-- **Bug detection:** the fraction of buggy variants detected by at least one
-  valid test.
+## Evaluation method
 
-See [docs/experiment_design.md](docs/experiment_design.md) for the full
-methodology. No results have been produced yet.
+Each approach's suite runs in the same sandbox against the correct program,
+then (valid tests only) against the buggy program:
+
+- **Test validity:** fraction of collected tests that pass on the correct
+  program.
+- **Coverage:** line and branch coverage of the correct program by the valid
+  tests.
+- **Bug detection:** the bug is detected if at least one valid test fails on
+  the buggy program.
+- **Mutation score:** the share of mutants (up to 30 small, deterministic
+  faults per program: operator swaps, constant changes, statement deletion)
+  killed by at least one valid test. Also reported relative to the mutants
+  that any suite kills. Run for the manual, one-shot, and final iterative
+  suites.
+
+See [docs/experiment_design.md](docs/experiment_design.md).
 
 ## Documentation
 
+- [TASKS.md](TASKS.md): what's left and who does what (start here)
 - [docs/architecture.md](docs/architecture.md): component design and data flow
-- [docs/experiment_design.md](docs/experiment_design.md): research methodology
-- [docs/development_guide.md](docs/development_guide.md): workflow, conventions,
-  and submission checklist
+- [docs/experiment_design.md](docs/experiment_design.md): methodology
+- [docs/development_guide.md](docs/development_guide.md): workflow and checklist
 - [AGENTS.md](AGENTS.md): instructions for AI coding assistants
+
+## Benchmark credit
+
+The benchmark programs and manual tests come from QuixBugs (Lin, Koppel, Chen,
+and Solar-Lezama, 2017), https://github.com/jkoppel/QuixBugs, MIT license.
 
 ## Course deliverables
 
 Runnable source code, this README, `requirements.txt`, the GitHub repository
-link, a ZIP archive of the project, a research report (at least four pages),
-peer evaluations, and a presentation or video demo.
+link, a ZIP archive of the project (`group_name.zip`), a research report (at
+least four pages, in the venue's format), peer evaluations, and a presentation
+or video demo.
 
 > **Academic integrity:** AI assistance is permitted for implementation but
 > **not** for writing the final research report. The report is written by the

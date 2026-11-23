@@ -1,0 +1,266 @@
+"""Turn a run's records.jsonl into tables and figures.
+
+Usage:
+    python scripts/analyze_results.py results/<run-id>
+
+Writes results/<run-id>/analysis/:
+    summary.csv / summary.md        mean metrics per approach
+    summary_by_rep.csv              per-repetition means (spread across reps)
+    per_benchmark.csv               metrics per benchmark and approach
+    by_attempt.csv                  metrics after k revisions (iteration curve)
+    paired.md                       one-shot vs iterative, paired per suite
+    cost.csv                        LLM calls, tokens, cost per approach
+    fig_metrics.png, fig_attempts.png
+
+Approaches: manual = QuixBugs tests; one_shot = LLM attempt 0; iterative =
+the last attempt of the same LLM run. This script reports numbers only; it
+draws no conclusions.
+"""
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from test_agent.evaluation.metrics import (
+    METRIC_COLUMNS,
+    relative_mutation_scores,
+    summarize,
+)
+
+ORDER = ["manual", "one_shot", "iterative"]
+COLORS = {"manual": "#2a78d6", "one_shot": "#eb6834", "iterative": "#1baf7a"}
+LABELS = {
+    "manual": "Manual (QuixBugs)",
+    "one_shot": "One-shot LLM",
+    "iterative": "Iterative LLM",
+}
+METRIC_LABELS = {
+    "validity": "Test validity",
+    "line_coverage": "Line coverage",
+    "branch_coverage": "Branch coverage",
+    "detection_rate": "Bug detection",
+    "mutation_score": "Mutation score",
+}
+# Mutants run only for one-shot and final suites, so not in the attempt curve.
+ATTEMPT_METRICS = [m for m in METRIC_COLUMNS if m != "mutation_score"]
+
+
+def load(run_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(suites, llm_attempts): one row per evaluated suite per approach."""
+    rows = [
+        json.loads(line)
+        for line in (run_dir / "records.jsonl").read_text().splitlines()
+    ]
+    df = pd.DataFrame(rows)
+    llm = df[df.approach == "llm"].copy()
+    manual = df[df.approach == "manual"].copy()
+    one_shot = llm[llm.attempt == 0].assign(approach="one_shot")
+    iterative = llm[llm.is_final.astype(bool)].assign(approach="iterative")
+    suites = pd.concat([manual, one_shot, iterative], ignore_index=True)
+    return suites, llm
+
+
+def add_relative_mutation(suites: pd.DataFrame, run_dir: Path) -> None:
+    """Add ``relative_mutation_score`` in place (see ``relative_mutation_scores``)."""
+    if "killed_mutants" not in suites:
+        return
+    generated = {}
+    for path in (run_dir / "raw").glob("*/mutants.json"):
+        generated[path.parent.name] = [m["id"] for m in json.loads(path.read_text())]
+    suites["relative_mutation_score"] = relative_mutation_scores(suites, generated)
+
+
+def sign_test(wins: int, losses: int) -> float:
+    """Exact two-sided sign test p-value (ties dropped)."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    k = min(wins, losses)
+    p = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2 * p)
+
+
+def paired(suites: pd.DataFrame) -> str:
+    """One-shot vs iterative on the same (benchmark, rep)."""
+    key = ["benchmark", "rep"]
+    a = suites[suites.approach == "one_shot"].set_index(key)
+    b = suites[suites.approach == "iterative"].set_index(key)
+    joined = a.merge(b, left_index=True, right_index=True, suffixes=("_one", "_it"))
+    lines = [
+        f"Paired suites (benchmark x rep): {len(joined)}",
+        "",
+        "| metric | iterative better | tie | one-shot better | sign test p |",
+        "|---|---|---|---|---|",
+    ]
+    for m in METRIC_COLUMNS:
+        x = joined[f"{m}_one"].astype(float)
+        y = joined[f"{m}_it"].astype(float)
+        mask = x.notna() & y.notna()
+        wins, losses = int((y[mask] > x[mask]).sum()), int((y[mask] < x[mask]).sum())
+        ties = int(mask.sum()) - wins - losses
+        lines.append(
+            f"| {m} | {wins} | {ties} | {losses} | {sign_test(wins, losses):.3g} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def by_attempt(llm: pd.DataFrame, max_attempt: int) -> pd.DataFrame:
+    """Metrics after k revisions; runs that stopped early carry their last attempt."""
+    rows = []
+    for (bench, rep), g in llm.groupby(["benchmark", "rep"]):
+        g = g.sort_values("attempt")
+        for k in range(max_attempt + 1):
+            last = g[g.attempt <= k].iloc[-1]
+            rows.append(
+                {
+                    "benchmark": bench,
+                    "rep": rep,
+                    "attempt": k,
+                    **{m: last[m] for m in ATTEMPT_METRICS},
+                }
+            )
+    return summarize(pd.DataFrame(rows), ["attempt"])
+
+
+def figures(summary: pd.DataFrame, attempts: pd.DataFrame, out: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update(
+        {
+            "font.size": 9,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.edgecolor": "#52514e",
+            "axes.labelcolor": "#0b0b0b",
+            "xtick.color": "#52514e",
+            "ytick.color": "#52514e",
+        }
+    )
+    approaches = [a for a in ORDER if a in set(summary.approach)]
+    s = summary.set_index("approach")
+    metrics = [m for m in METRIC_LABELS if m in s and s[m].notna().any()]
+
+    fig, ax = plt.subplots(figsize=(6.5, 2.8))
+    width = 0.8 / len(approaches)
+    for i, a in enumerate(approaches):
+        xs = [j + (i - (len(approaches) - 1) / 2) * width for j in range(len(metrics))]
+        vals = [s.loc[a, m] for m in metrics]
+        bars = ax.bar(xs, vals, width * 0.9, color=COLORS[a], label=LABELS[a])
+        ax.bar_label(
+            bars,
+            labels=[f"{v:.2f}" for v in vals],
+            fontsize=7,
+            padding=2,
+            color="#52514e",
+        )
+    ax.set_xticks(range(len(metrics)), [METRIC_LABELS[m] for m in metrics])
+    ax.set_ylim(0, 1.12)
+    ax.set_ylabel("Mean over suites")
+    ax.yaxis.grid(True, color="#e4e3df", linewidth=0.6)
+    ax.set_axisbelow(True)
+    ax.legend(
+        frameon=False,
+        ncol=len(approaches),
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.18),
+    )
+    fig.tight_layout()
+    fig.savefig(out / "fig_metrics.png", dpi=300)
+    plt.close(fig)
+
+    # Small multiples: one panel per metric, shared 0-1 axis, so equal values
+    # never hide each other.
+    metrics = [m for m in metrics if m in attempts]
+    fig, axes = plt.subplots(1, len(metrics), figsize=(6.5, 2.0), sharey=True)
+    for ax, m in zip(axes, metrics, strict=True):
+        ax.plot(
+            attempts.attempt,
+            attempts[m],
+            color=COLORS["iterative"],
+            linewidth=2,
+            marker="o",
+            markersize=5,
+        )
+        for x, y in zip(attempts.attempt, attempts[m], strict=True):
+            ax.annotate(
+                f"{y:.2f}",
+                (x, y),
+                textcoords="offset points",
+                xytext=(0, -12),
+                ha="center",
+                fontsize=6,
+                color="#52514e",
+            )
+        ax.set_title(METRIC_LABELS[m], fontsize=8)
+        ax.set_xticks(attempts.attempt)
+        ax.set_ylim(0, 1.05)
+        ax.margins(x=0.2)
+        ax.yaxis.grid(True, color="#e4e3df", linewidth=0.6)
+    axes[0].set_ylabel("Mean over LLM runs")
+    fig.supxlabel("Revisions after the first generation", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out / "fig_attempts.png", dpi=300)
+    plt.close(fig)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("--no-figures", action="store_true")
+    args = parser.parse_args(argv)
+    out = args.run_dir / "analysis"
+    out.mkdir(exist_ok=True)
+
+    suites, llm = load(args.run_dir)
+    add_relative_mutation(suites, args.run_dir)
+    summary = summarize(suites, ["approach"])
+    if "relative_mutation_score" in suites:
+        rel = suites.groupby("approach")["relative_mutation_score"].mean()
+        summary["relative_mutation_score"] = summary.approach.map(rel)
+    summary["approach"] = pd.Categorical(summary.approach, ORDER)
+    summary = summary.sort_values("approach")
+    summary.to_csv(out / "summary.csv", index=False)
+    (out / "summary.md").write_text(
+        summary.to_markdown(index=False, floatfmt=".3f") + "\n"
+    )
+    summarize(suites, ["approach", "rep"]).to_csv(
+        out / "summary_by_rep.csv", index=False
+    )
+    summarize(suites, ["benchmark", "approach"]).to_csv(
+        out / "per_benchmark.csv", index=False
+    )
+    (out / "paired.md").write_text(paired(suites))
+
+    attempts = None
+    if not llm.empty:
+        attempts = by_attempt(llm, int(llm.attempt.max()))
+        attempts.to_csv(out / "by_attempt.csv", index=False)
+        llm_suites = suites[suites.approach.isin(["one_shot", "iterative"])]
+        cost = llm_suites.groupby("approach").agg(
+            suites=("benchmark", "size"),
+            mean_llm_calls=("attempt", lambda s: (s + 1).mean()),
+            mean_input_tokens=("cum_input_tokens", "mean"),
+            mean_output_tokens=("cum_output_tokens", "mean"),
+            mean_cost_usd=("cum_cost_usd", "mean"),
+            mean_llm_seconds=("cum_llm_seconds", "mean"),
+        )
+        cost.to_csv(out / "cost.csv")
+
+    if not args.no_figures and attempts is not None:
+        figures(summary, attempts, out)
+    print(summary.to_string(index=False))
+    print()
+    print((out / "paired.md").read_text())
+    print(f"Wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

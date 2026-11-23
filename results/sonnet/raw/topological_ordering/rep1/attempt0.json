@@ -1,0 +1,248 @@
+{
+  "prompt": "Write a pytest test file for the Python module `topological_ordering`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from topological_ordering import topological_ordering`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nTopological Sort\n\nInput:\n    nodes: A list of directed graph nodes\n\nPrecondition:\n    The input graph is acyclic\n\nOutput:\n    An OrderedSet containing the elements of nodes in an order that puts each node before all the nodes it has edges to\n\n## Source of `topological_ordering.py` (line numbers for reference)\n   1 | def topological_ordering(nodes):\n   2 |     ordered_nodes = [node for node in nodes if not node.incoming_nodes]\n   3 | \n   4 |     for node in ordered_nodes:\n   5 |         for nextnode in node.outgoing_nodes:\n   6 |             if set(ordered_nodes).issuperset(nextnode.incoming_nodes) and nextnode not in ordered_nodes:\n   7 |                 ordered_nodes.append(nextnode)\n   8 | \n   9 |     return ordered_nodes\n\n## Static analysis\n- def topological_ordering(nodes) (lines 1-9): 3 branch point(s); 3 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom node import Node\nfrom topological_ordering import topological_ordering\n\n\ndef make_nodes(names, edges):\n    \"\"\"Create fresh Nodes (avoiding shared mutable defaults) and wire edges in the given order.\"\"\"\n    nodes = {n: Node(value=n, incoming_nodes=[], outgoing_nodes=[]) for n in names}\n    for src, dst in edges:\n        nodes[src].outgoing_nodes.append(nodes[dst])\n        nodes[dst].incoming_nodes.append(nodes[src])\n    return nodes\n\n\ndef values(result):\n    return [n.value for n in result]\n\n\ndef assert_valid_topological(result, nodes_list):\n    res = list(result)\n    assert len(res) == len(nodes_list)\n    assert set(map(id, res)) == set(map(id, nodes_list))\n    pos = {id(n): i for i, n in enumerate(res)}\n    for n in nodes_list:\n        for m in n.outgoing_nodes:\n            assert pos[id(n)] < pos[id(m)]\n\n\ndef test_empty():\n    assert list(topological_ordering([])) == []\n\n\ndef test_single_node():\n    g = make_nodes(\"a\", [])\n    result = topological_ordering([g[\"a\"]])\n    assert list(result) == [g[\"a\"]]\n\n\ndef test_chain():\n    g = make_nodes(\"abc\", [(\"a\", \"b\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_chain_reverse_input_order():\n    g = make_nodes(\"abc\", [(\"a\", \"b\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"c\"], g[\"b\"], g[\"a\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_independent_nodes_preserve_input_order():\n    g = make_nodes(\"abc\", [])\n    result = topological_ordering([g[\"b\"], g[\"c\"], g[\"a\"]])\n    assert values(result) == [\"b\", \"c\", \"a\"]\n\n\ndef test_diamond():\n    g = make_nodes(\"abcd\", [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\")])\n    result = topological_ordering([g[\"d\"], g[\"c\"], g[\"b\"], g[\"a\"]])\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_join_two_roots():\n    g = make_nodes(\"abc\", [(\"a\", \"c\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"c\"], g[\"a\"], g[\"b\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_node_waits_for_all_predecessors():\n    # c depends on a and b; b depends on a. c must come after b.\n    g = make_nodes(\"abc\", [(\"a\", \"c\"), (\"a\", \"b\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_node_waits_for_all_predecessors_other_edge_order():\n    g = make_nodes(\"abc\", [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"c\"], g[\"b\"], g[\"a\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_no_duplicates_with_multiple_paths():\n    g = make_nodes(\"abcd\", [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\"), (\"a\", \"d\")])\n    result = topological_ordering(list(g.values()))\n    assert len(result) == 4\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_duplicate_edges_no_duplicate_output():\n    g = make_nodes(\"ab\", [(\"a\", \"b\"), (\"a\", \"b\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"]])\n    assert values(result) == [\"a\", \"b\"]\n\n\ndef test_two_components():\n    g = make_nodes(\"abcd\", [(\"a\", \"b\"), (\"c\", \"d\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"], g[\"d\"]])\n    assert values(result) == [\"a\", \"c\", \"b\", \"d\"]\n\n\ndef test_root_with_fanout():\n    g = make_nodes(\"abcd\", [(\"a\", \"b\"), (\"a\", \"c\"), (\"a\", \"d\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"], g[\"d\"]])\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_deep_chain_after_join():\n    g = make_nodes(\"abcde\", [(\"a\", \"c\"), (\"b\", \"c\"), (\"c\", \"d\"), (\"d\", \"e\")])\n    result = topological_ordering([g[x] for x in \"edcba\"])\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\", \"e\"]\n\n\ndef test_larger_dag_valid():\n    names = list(range(10))\n    edges = [(0, 3), (1, 3), (1, 4), (2, 4), (3, 5), (4, 5), (5, 6),\n             (3, 7), (6, 8), (7, 8), (2, 9), (8, 9)]\n    g = make_nodes(names, edges)\n    nodes_list = [g[n] for n in reversed(names)]\n    result = topological_ordering(nodes_list)\n    assert_valid_topological(result, nodes_list)\n\n\n@pytest.mark.parametrize(\"order\", [\n    \"abcd\", \"dcba\", \"bdac\", \"cabd\",\n])\ndef test_diamond_valid_any_input_order(order):\n    g = make_nodes(\"abcd\", [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\")])\n    nodes_list = [g[x] for x in order]\n    result = topological_ordering(nodes_list)\n    assert_valid_topological(result, nodes_list)\n    assert result[0] is g[\"a\"]\n    assert result[-1] is g[\"d\"]\n```",
+    "model": "claude-haiku-5-5,claude-sonnet-5-5",
+    "input_tokens": 1734,
+    "output_tokens": 2750,
+    "cost_usd": 0.030312,
+    "duration_seconds": 17.51718958292622
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_empty",
+      "test_single_node",
+      "test_chain",
+      "test_chain_reverse_input_order",
+      "test_independent_nodes_preserve_input_order",
+      "test_diamond",
+      "test_join_two_roots",
+      "test_node_waits_for_all_predecessors",
+      "test_node_waits_for_all_predecessors_other_edge_order",
+      "test_no_duplicates_with_multiple_paths",
+      "test_duplicate_edges_no_duplicate_output",
+      "test_two_components",
+      "test_root_with_fanout",
+      "test_deep_chain_after_join",
+      "test_larger_dag_valid",
+      "test_diamond_valid_any_input_order"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_reverse_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_preserve_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_two_roots",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_node_waits_for_all_predecessors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_node_waits_for_all_predecessors_other_edge_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicates_with_multiple_paths",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_edges_no_duplicate_output",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_components",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_root_with_fanout",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_chain_after_join",
+        "outcome": "failed",
+        "message": "test_generated.py:111: in test_deep_chain_after_join\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\", \"e\"]\nE   AssertionError: assert ['b', 'a', 'c', 'd', 'e'] == ['a', 'b', 'c', 'd', 'e']\nE     \nE     At index 0 diff: 'b' != 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_dag_valid",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[abcd]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[dcba]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[bdac]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[cabd]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 0.4504623750690371,
+    "sandbox_error": null,
+    "log_tail": ".............F.....                                                      [100%]\n=================================== FAILURES ===================================\n__________________________ test_deep_chain_after_join __________________________\ntest_generated.py:111: in test_deep_chain_after_join\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\", \"e\"]\nE   AssertionError: assert ['b', 'a', 'c', 'd', 'e'] == ['a', 'b', 'c', 'd', 'e']\nE     \nE     At index 0 diff: 'b' != 'a'\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_deep_chain_after_join - AssertionError: assert...\n1 failed, 18 passed in 0.02s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain",
+        "outcome": "failed",
+        "message": "test_generated.py:43: in test_chain\n    assert values(result) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c']\nE     \nE     Right contains 2 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_reverse_input_order",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_chain_reverse_input_order\n    assert values(result) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c']\nE     \nE     Right contains 2 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_preserve_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond",
+        "outcome": "failed",
+        "message": "test_generated.py:61: in test_diamond\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c', 'd']\nE     \nE     Right contains 3 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_two_roots",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_node_waits_for_all_predecessors",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_node_waits_for_all_predecessors\n    assert values(result) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a', 'c', 'b'] == ['a', 'b', 'c']\nE     \nE     At index 1 diff: 'c' != 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_node_waits_for_all_predecessors_other_edge_order",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_node_waits_for_all_predecessors_other_edge_order\n    assert values(result) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a', 'c'] == ['a', 'b', 'c']\nE     \nE     At index 1 diff: 'c' != 'b'\nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicates_with_multiple_paths",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_no_duplicates_with_multiple_paths\n    assert len(result) == 4\nE   assert 2 == 4\nE    +  where 2 = len([<node.Node object at 0xffff80006870>, <node.Node object at 0xffff80006930>])"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_edges_no_duplicate_output",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_components",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_root_with_fanout",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_dag_valid",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_larger_dag_valid\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 4 == 10\nE    +  where 4 = len([<node.Node object at 0xffff80007ce0>, <node.Node object at 0xffff800044a0>, <node.Node object at 0xffff80007dd0>, <node.Node object at 0xffff8000af00>])\nE    +  and   10 = len([<node.Node object at 0xffff8000af00>, <node.Node object at 0xffff8000a960>, <node.Node object at 0xffff8000a480>, <node.Node object at 0xffff80009e20>, <node.Node object at 0xffff80009460>, <node.Node object at 0xffff80008f80>, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[abcd]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff8000b920>])\nE    +  and   4 = len([<node.Node object at 0xffff8000b920>, <node.Node object at 0xffff8000b3e0>, <node.Node object at 0xffff8000a870>, <node.Node object at 0xffff8000b4d0>])"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[dcba]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff80009370>])\nE    +  and   4 = len([<node.Node object at 0xffff80008aa0>, <node.Node object at 0xffff80008650>, <node.Node object at 0xffff8000b3b0>, <node.Node object at 0xffff80009370>])"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[bdac]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff800098b0>])\nE    +  and   4 = len([<node.Node object at 0xffff80009880>, <node.Node object at 0xffff80009e50>, <node.Node object at 0xffff800098b0>, <node.Node object at 0xffff80009dc0>])"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_valid_any_input_order[cabd]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff8000acc0>])\nE    +  and   4 = len([<node.Node object at 0xffff8000ad20>, <node.Node object at 0xffff8000acc0>, <node.Node object at 0xffff8000ac60>, <node.Node object at 0xffff8000ad80>])"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 0.4387304170522839,
+    "sandbox_error": null,
+    "log_tail": "    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff8000b920>])\nE    +  and   4 = len([<node.Node object at 0xffff8000b920>, <node.Node object at 0xffff8000b3e0>, <node.Node object at 0xffff8000a870>, <node.Node object at 0xffff8000b4d0>])\n___________________ test_diamond_valid_any_input_order[dcba] ___________________\ntest_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff80009370>])\nE    +  and   4 = len([<node.Node object at 0xffff80008aa0>, <node.Node object at 0xffff80008650>, <node.Node object at 0xffff8000b3b0>, <node.Node object at 0xffff80009370>])\n___________________ test_diamond_valid_any_input_order[bdac] ___________________\ntest_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff800098b0>])\nE    +  and   4 = len([<node.Node object at 0xffff80009880>, <node.Node object at 0xffff80009e50>, <node.Node object at 0xffff800098b0>, <node.Node object at 0xffff80009dc0>])\n___________________ test_diamond_valid_any_input_order[cabd] ___________________\ntest_generated.py:131: in test_diamond_valid_any_input_order\n    assert_valid_topological(result, nodes_list)\ntest_generated.py:22: in assert_valid_topological\n    assert len(res) == len(nodes_list)\nE   assert 1 == 4\nE    +  where 1 = len([<node.Node object at 0xffff8000acc0>])\nE    +  and   4 = len([<node.Node object at 0xffff8000ad20>, <node.Node object at 0xffff8000acc0>, <node.Node object at 0xffff8000ac60>, <node.Node object at 0xffff8000ad80>])\n=========================== short test summary info ============================\nFAILED test_generated.py::test_chain - AssertionError: assert ['a'] == ['a', ...\nFAILED test_generated.py::test_chain_reverse_input_order - AssertionError: as...\nFAILED test_generated.py::test_diamond - AssertionError: assert ['a'] == ['a'...\nFAILED test_generated.py::test_node_waits_for_all_predecessors - AssertionErr...\nFAILED test_generated.py::test_node_waits_for_all_predecessors_other_edge_order\nFAILED test_generated.py::test_no_duplicates_with_multiple_paths - assert 2 == 4\nFAILED test_generated.py::test_larger_dag_valid - assert 4 == 10\nFAILED test_generated.py::test_diamond_valid_any_input_order[abcd] - assert 1...\nFAILED test_generated.py::test_diamond_valid_any_input_order[dcba] - assert 1...\nFAILED test_generated.py::test_diamond_valid_any_input_order[bdac] - assert 1...\nFAILED test_generated.py::test_diamond_valid_any_input_order[cabd] - assert 1...\n11 failed, 7 passed, 1 deselected in 0.05s\n"
+  }
+}
