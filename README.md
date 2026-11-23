@@ -155,6 +155,22 @@ python scripts/run_experiment.py --run-id main
 python scripts/analyze_results.py results/main
 ```
 
+Compare completed model runs with the same benchmarks, approaches, and repetitions:
+
+```bash
+python scripts/analyze_results.py results/sonnet results/haiku --out results/comparison
+```
+
+This writes `comparison.csv`, `comparison.md`, and `fig_comparison.png`, grouped
+by run, recorded model, and approach. Relative mutation scores use the union
+of mutants killed across **all** supplied runs, per benchmark. The script
+rejects mismatched suite sets or mutant IDs/sources rather than comparing
+different experimental subjects. Infrastructure-unmeasured mutants are
+excluded using the existing metric rules; the table counts suites with an
+unmeasured relative score. Older records without measured IDs are usable only
+when their measured count matches the complete saved mutant manifest.
+Use `--no-figures` for tables only. Single-run analysis is unchanged.
+
 Re-running the same `--run-id` resumes and skips finished jobs. Each run
 records its settings, model, prompt version, sandbox image ID, QuixBugs commit,
 and repository commit in `results/<run-id>/config-*.json`, and keeps every

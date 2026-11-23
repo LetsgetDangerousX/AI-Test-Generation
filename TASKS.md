@@ -20,8 +20,9 @@ follow too).
   - all of this is in PR #1
 - **Done (Nov 22):** the Sonnet experiment run, committed in `results/sonnet/`
   (160 jobs, 0 failures; tables and figures in `results/sonnet/analysis/`).
-- **Not started:** the Haiku run, the cross-model comparison, bug-type labels,
-  the failure analysis, the report, the video, and the submission.
+- **Not started:** the Haiku run, the cross-model comparison on real results,
+  bug-type labels, the failure analysis, the report, the video, and the submission.
+  Cross-model comparison tooling is implemented and tested with synthetic records.
 
 ## Rules that apply to everyone
 
@@ -92,7 +93,7 @@ follow too).
 
 ## David
 
-- [ ] **Cross-model comparison:** extend `scripts/analyze_results.py` (or add
+- [x] **Cross-model comparison tooling:** extend `scripts/analyze_results.py` (or add
       `scripts/compare_runs.py`) to take several run folders, e.g.
       `results/sonnet results/haiku`, and write one table and one figure that
       compare the models across approaches and metrics. Reuse `load()` and
@@ -101,7 +102,14 @@ follow too).
       models are compared against the same pool. Add a test for any pure
       function you write. You can test it on a pilot folder before the
       real runs are in.
-- [ ] Add `.github/copilot-instructions.md` with one line pointing to `AGENTS.md`.
+      Implemented in `scripts/analyze_results.py`; run
+      `python scripts/analyze_results.py results/sonnet results/haiku --out results/comparison`
+      after Haiku is available. Writes `comparison.csv`, `comparison.md`, and
+      `fig_comparison.png`. Requires matching benchmark/approach/repetition suites
+      and identical mutant IDs/sources. Six offline tests cover the comparison,
+      legacy/unmeasured mutants, rejected mismatches, output files, and single-run
+      compatibility. The real cross-model analysis is still pending the Haiku run.
+- [x] Add `.github/copilot-instructions.md` with one line pointing to `AGENTS.md`.
 - [ ] Report setup: choose the venue (see below), get its LaTeX/Word template,
       and create the report skeleton with the required sections.
 - [ ] Report: Related Work and Method.
