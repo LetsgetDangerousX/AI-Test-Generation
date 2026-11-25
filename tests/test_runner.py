@@ -3,7 +3,6 @@
 import json
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -95,8 +94,9 @@ def test_parse_driver_output_garbage():
     assert parse_driver_output("", 0).sandbox_error == "unreadable sandbox output"
 
 
-def test_docker_command_has_isolation_flags():
-    cmd = docker_command(Settings(), Path("/w"), "n")
+def test_docker_command_has_isolation_flags(tmp_path):
+    workdir = tmp_path / "workspace with spaces"
+    cmd = docker_command(Settings(), workdir, "n")
     joined = " ".join(cmd)
     for flag in [
         "--network none",
@@ -106,9 +106,9 @@ def test_docker_command_has_isolation_flags():
         "--user 65534:65534",
         "--memory 512m",
         "--pids-limit 64",
-        "-v /w:/work:ro",
     ]:
         assert flag in joined
+    assert cmd[cmd.index("-v") + 1] == f"{workdir}:/work:ro"
     assert not any(c.startswith("-e") or c == "--env" for c in cmd)
 
 

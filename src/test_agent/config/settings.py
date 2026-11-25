@@ -21,13 +21,15 @@ class Settings:
     """Immutable configuration for one run of the agent or an experiment."""
 
     # LLM. "claude-cli" calls the local Claude Code CLI (`claude -p`), which
-    # authenticates with the user's Claude subscription. "fake" is for tests.
+    # authenticates with the user's Claude subscription. "copilot-sdk" is opt-in.
     llm_provider: str = "claude-cli"
     llm_model: str = "claude-sonnet-5-5"
     # Excluded from repr so the key is never printed or logged by accident.
     llm_api_key: str | None = field(default=None, repr=False)
     # Optional CLAUDE_CONFIG_DIR for the CLI, e.g. a separate logged-in account.
     claude_config_dir: str | None = None
+    # Normally unset: the SDK manages its matching runtime.
+    copilot_runtime_path: str | None = None
     llm_timeout_seconds: int = 300
 
     # Feedback loop: revisions after the first generation (so at most
@@ -86,6 +88,7 @@ def load_settings(
         llm_model=get("LLM_MODEL") or d.llm_model,
         llm_api_key=get("LLM_API_KEY"),
         claude_config_dir=get("CLAUDE_CONFIG_DIR"),
+        copilot_runtime_path=get("COPILOT_RUNTIME_PATH"),
         llm_timeout_seconds=int(get("LLM_TIMEOUT_SECONDS") or d.llm_timeout_seconds),
         max_revision_attempts=int(
             get("MAX_REVISION_ATTEMPTS") or d.max_revision_attempts

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -9,6 +10,7 @@ from test_agent.agent.llm import (
     ClaudeCLIClient,
     FakeLLMClient,
     LLMError,
+    make_client,
     parse_cli_output,
 )
 from test_agent.agent.prompts import generation_prompt, revision_prompt
@@ -20,6 +22,14 @@ from test_agent.config.settings import Settings
 INFO = analyze_source(
     "def gcd(a, b):\n    return a if b == 0 else gcd(b, a % b)\n", "gcd"
 )
+
+
+def test_optional_sdk_is_not_required_for_claude(monkeypatch):
+    monkeypatch.setitem(sys.modules, "copilot", None)
+    monkeypatch.delitem(sys.modules, "test_agent.agent.copilot", raising=False)
+    assert isinstance(make_client(Settings()), ClaudeCLIClient)
+    with pytest.raises(LLMError, match="pip install"):
+        make_client(Settings(llm_provider="copilot-sdk"))
 
 
 # --- code extraction -------------------------------------------------------
@@ -182,3 +192,6 @@ def test_cli_client_retries_then_fails(monkeypatch):
 def test_fake_client_runs_out():
     with pytest.raises(LLMError):
         FakeLLMClient([]).complete("s", "p")
+
+
+# Synthetic events follow the Copilot CLI 1.0.114 JSONL schema.

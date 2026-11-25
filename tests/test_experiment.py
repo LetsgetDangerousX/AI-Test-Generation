@@ -1,6 +1,7 @@
 """Tests for the benchmark loader and experiment orchestration (all fakes)."""
 
 import json
+from dataclasses import replace
 
 from test_agent.agent.llm import FakeLLMClient
 from test_agent.benchmarks import load_benchmarks
@@ -66,3 +67,30 @@ def test_mutants_only_for_first_and_final_attempts(tmp_path):
     scores = [r["mutation_score"] for r in records]
     assert scores[0] == 0.0 and scores[2] == 0.0  # all mutants survive here
     assert scores[1] is None
+
+
+def test_unpriced_completions_keep_unknown_cost_and_native_usage(tmp_path):
+    class UnpricedClient(FakeLLMClient):
+        def complete(self, system, prompt):
+            return replace(
+                super().complete(system, prompt),
+                cost_usd=None,
+                premium_requests=1.0,
+                nano_aiu=2_000_000_000,
+            )
+
+    (bench,) = load_benchmarks(names=["gcd"])
+    records = run_llm(
+        UnpricedClient([GOOD, GOOD]),
+        FakeRunner(lambda ws: outcomes(a="passed"), coverage=None),
+        bench,
+        0,
+        Settings(max_revision_attempts=1),
+        tmp_path,
+    )
+    assert len(records) == 2
+    assert all(r["cost_usd"] is None and r["cum_cost_usd"] is None for r in records)
+    assert all(r["premium_requests"] == 1.0 for r in records)
+    raw = json.loads((tmp_path / "gcd" / "rep0" / "attempt1.json").read_text())
+    assert raw["response"]["cost_usd"] is None
+    assert raw["response"]["nano_aiu"] == 2_000_000_000

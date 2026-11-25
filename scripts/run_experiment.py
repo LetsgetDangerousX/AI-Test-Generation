@@ -78,7 +78,16 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     runner = SandboxRunner(settings)
-    image = runner.image_id()
+    try:
+        image = runner.image_id()
+    except FileNotFoundError:
+        print(
+            "Docker executable not found. Install Docker Desktop, start it "
+            "with Linux containers, and open a new terminal. Verify that "
+            "'docker info' succeeds before running the experiment.",
+            file=sys.stderr,
+        )
+        return 1
     if image is None:
         print(
             f"Sandbox image {settings.sandbox_image} not found. Build it with:\n"

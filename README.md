@@ -54,7 +54,7 @@ Source Code → AST Analyzer → LLM Test Generator → Test Validator
 | Module                                 | Responsibility                                     |
 | -------------------------------------- | -------------------------------------------------- |
 | `test_agent.analyzer.code_analyzer`    | Static AST analysis                                |
-| `test_agent.agent.llm`                 | LLM interface: Claude CLI client and a fake        |
+| `test_agent.agent.llm`                 | LLM interface: Claude CLI, optional Copilot SDK, fake |
 | `test_agent.agent.prompts`             | Versioned prompt templates                         |
 | `test_agent.agent.test_generator`      | LLM call and code extraction                       |
 | `test_agent.agent.validator`           | Static checks on generated tests                   |
@@ -116,6 +116,54 @@ To run the experiment on a separate Claude account, log it in once with
 `TEST_AGENT_CLAUDE_CONFIG_DIR=~/.claude-cs440` in `.env`.
 **Never commit `.env`.**
 
+### Optional local GitHub Copilot provider
+
+The team experiment default remains `claude-cli`, with no SDK dependency.
+For local demos, install the optional official Copilot SDK provider. It uses
+supported Copilot authentication, not a separate model API key:
+
+```powershell
+python -m pip install -e ".[copilot]"
+python -m copilot download-runtime --in-process
+gh auth login  # only if GitHub CLI is not already authenticated
+```
+
+In your ignored `.env`, select the provider and a model available to your
+Copilot account:
+
+```dotenv
+TEST_AGENT_LLM_PROVIDER=copilot-sdk
+TEST_AGENT_LLM_MODEL=gpt-6.1-sol
+TEST_AGENT_RESULTS_DIR=experiments/copilot-local
+```
+
+Use the SDK-managed matching runtime, not a VS Code `copilot` shim. If
+Microsoft Store Python virtualizes the cache and startup cannot locate
+`runtime.node`, set `TEST_AGENT_COPILOT_RUNTIME_PATH` to the physical cached
+`copilot-runtime.exe` beside that library. The download command prints the
+library location; keep machine-specific paths in the ignored `.env`.
+
+The provider spawns an independent runtime in SDK **empty mode**, with fresh
+temporary storage, discovery disabled, an explicitly empty tool allowlist,
+and a deny-all permission handler. It initializes and verifies the actual
+tool list is empty **before sending a prompt**; unverified isolation fails
+closed. Empty mode disables custom instructions, plugins, skills, hooks,
+and cross-session memory. The supplied system prompt replaces the default.
+The runtime does not inherit enclosing-agent session variables or BYOK
+routing. Authentication uses supported token environment variables or the
+existing `gh` login fallback; it does not extract credentials from VS Code.
+
+Keep these runs separate from the team's Claude experiment. Copilot reports
+tokens, premium requests, and native `nano_aiu` usage, not a USD price:
+`cost_usd` and cumulative USD cost are recorded as unknown (`null`), not free.
+The application does not retry failed Copilot completions. Usage comes from
+the SDK's public session metrics API.
+See [Copilot CLI authentication](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+for supported sign-in methods.
+
+Offline SDK-provider tests use fakes and need the optional extra installed;
+without it, only those SDK-specific tests are skipped.
+
 ## Running tests
 
 ```bash
@@ -154,6 +202,27 @@ python scripts/run_experiment.py --run-id main
 # Tables and figures
 python scripts/analyze_results.py results/main
 ```
+
+Compare completed model runs with the same benchmarks, approaches, and repetitions:
+
+```bash
+python scripts/analyze_results.py results/sonnet results/haiku --out results/comparison
+```
+
+This writes `comparison.csv`, `comparison.md`, and `fig_comparison.png`, grouped
+by run, recorded model, and approach. Relative mutation scores use the union
+of mutants killed across **all** supplied runs, per benchmark. The script
+requires matching `benchmarks_sha` values in every run's `fingerprint.json`
+(covering correct code, buggy code, and manual tests), and rejects mismatched
+suite sets or mutant IDs/sources rather than comparing different experimental
+subjects. Multi-run comparisons reject older runs without benchmark fingerprints;
+analyze those runs individually or collect new fingerprinted runs. Do not
+reconstruct fingerprints from today's sources for historical results.
+Infrastructure-unmeasured mutants are excluded using the existing metric rules;
+the table counts suites with an
+unmeasured relative score. Older records without measured IDs are usable only
+when their measured count matches the complete saved mutant manifest.
+Use `--no-figures` for tables only. Single-run analysis is unchanged.
 
 Re-running the same `--run-id` resumes and skips finished jobs. Each run
 records its settings, model, prompt version, sandbox image ID, QuixBugs commit,
