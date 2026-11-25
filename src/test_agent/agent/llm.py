@@ -1,13 +1,15 @@
 """LLM provider interface.
 
 The generator depends only on ``LLMClient``: one method that takes a system
-prompt and a user prompt and returns text. Two implementations:
+prompt and a user prompt and returns text. Implementations:
 
     * ``ClaudeCLIClient`` calls the Claude Code CLI in print mode (``claude -p``)
       with every tool disabled, no settings files, no MCP servers, no session
       persistence, and an empty working directory, so the model only sees our
       prompts. It authenticates with the user's Claude subscription login
       (optionally a separate ``CLAUDE_CONFIG_DIR``).
+    * ``CopilotSDKClient`` is an optional local provider using the official
+      Copilot SDK in empty mode, with no tools or repository discovery.
     * ``FakeLLMClient`` returns scripted responses, for tests (no network).
 
 Note: the CLI does not expose temperature or a seed, so sampling uses the
@@ -34,8 +36,10 @@ class LLMResponse:
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
-    cost_usd: float = 0.0
+    cost_usd: float | None = 0.0
     duration_seconds: float = 0.0
+    premium_requests: float | None = None
+    nano_aiu: float | None = None
 
 
 class LLMError(RuntimeError):
@@ -160,4 +164,14 @@ def make_client(settings: Settings) -> LLMClient:
     """Build the client named by ``settings.llm_provider``."""
     if settings.llm_provider == "claude-cli":
         return ClaudeCLIClient(settings)
+    if settings.llm_provider == "copilot-sdk":
+        try:
+            from test_agent.agent.copilot import CopilotSDKClient
+        except ModuleNotFoundError as exc:
+            if exc.name != "copilot":
+                raise
+            raise LLMError(
+                'Install the optional provider: python -m pip install -e ".[copilot]"'
+            ) from exc
+        return CopilotSDKClient(settings)
     raise ValueError(f"unknown LLM provider: {settings.llm_provider!r}")

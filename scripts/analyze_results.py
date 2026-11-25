@@ -14,9 +14,11 @@ Writes results/<run-id>/analysis/:
     fig_metrics.png, fig_attempts.png
 
 Multiple runs write comparison.csv / comparison.md and fig_comparison.png
-instead. They must contain the same benchmark/approach/repetition suites and
-identical mutant sources and IDs. Relative mutation scores use one killable
-pool per benchmark across all supplied runs, not a separate pool per model.
+instead. They must contain the same benchmark/approach/repetition suites,
+matching saved benchmark fingerprints, and identical mutant sources and IDs.
+Runs without benchmark fingerprints require single-run analysis instead.
+Relative mutation scores use one killable pool per benchmark across all
+supplied runs, not a separate pool per model.
 
 Approaches: manual = QuixBugs tests; one_shot = LLM attempt 0; iterative =
 the last attempt of the same LLM run. This script reports numbers only; it
@@ -81,14 +83,34 @@ def add_relative_mutation(suites: pd.DataFrame, run_dir: Path) -> None:
 
 
 def comparison_summary(run_dirs: list[Path]) -> pd.DataFrame:
-    """Summarize matched runs with a shared, source-checked mutant pool."""
+    """Summarize fingerprint-matched runs with a shared mutant pool."""
     if len(run_dirs) < 2 or len({p.name for p in run_dirs}) != len(run_dirs):
         raise ValueError("Supply at least two run folders with distinct names.")
     frames = []
     cohort = None
+    benchmarks_sha = None
     mutants: dict[str, dict[str, str]] = {}
     keys = ["benchmark", "approach", "rep"]
     for run_dir in run_dirs:
+        try:
+            fingerprint = json.loads((run_dir / "fingerprint.json").read_text())
+        except FileNotFoundError as exc:
+            raise ValueError(
+                f"{run_dir}: multi-run comparison requires fingerprint.json. "
+                "Analyze legacy runs individually or collect new fingerprinted runs."
+            ) from exc
+        current_sha = (
+            fingerprint.get("benchmarks_sha") if isinstance(fingerprint, dict) else None
+        )
+        if not isinstance(current_sha, str) or not current_sha.strip():
+            raise ValueError(
+                f"{run_dir}: fingerprint.json requires a nonempty benchmarks_sha."
+            )
+        if benchmarks_sha is not None and current_sha != benchmarks_sha:
+            raise ValueError(
+                f"{run_dir}: benchmark fingerprints (benchmarks_sha) differ."
+            )
+        benchmarks_sha = current_sha
         suites, llm = load(run_dir)
         if suites.empty or suites.duplicated(keys).any():
             raise ValueError(f"{run_dir}: empty or duplicate suites.")

@@ -6,6 +6,22 @@ import pandas as pd
 import pytest
 from scripts.analyze_results import comparison_summary, main
 
+from test_agent.run_state import run_fingerprint
+
+
+def fingerprint(model, sources=None):
+    return run_fingerprint(
+        {"llm_model": model},
+        prompt_version="v1",
+        prompts_source="prompt",
+        sandbox_image_id="sha256:synthetic",
+        quixbugs_commit="synthetic",
+        benchmark_sources=(
+            sources if sources is not None else {"b": ["correct", "buggy", "manual"]}
+        ),
+        mutant_sources={"b": ["first mutant", "second mutant"]},
+    )
+
 
 @pytest.fixture
 def runs(tmp_path):
@@ -17,6 +33,7 @@ def runs(tmp_path):
         path = tmp_path / name
         raw = path / "raw" / "b"
         raw.mkdir(parents=True)
+        (path / "fingerprint.json").write_text(json.dumps(fingerprint(name)))
         (raw / "mutants.json").write_text(
             json.dumps(
                 [
@@ -106,6 +123,42 @@ def test_comparison_rejects_different_mutant_sources(runs):
         comparison_summary(runs)
 
 
+@pytest.mark.parametrize("subject", [0, 1, 2], ids=["correct", "buggy", "manual"])
+def test_comparison_rejects_changed_benchmark_subjects(runs, subject):
+    sources = {"b": ["correct", "buggy", "manual"]}
+    sources["b"][subject] = "changed subject"
+    (runs[1] / "fingerprint.json").write_text(json.dumps(fingerprint("haiku", sources)))
+    with pytest.raises(ValueError, match="benchmark fingerprints.*differ"):
+        comparison_summary(runs)
+
+
+@pytest.mark.parametrize("missing", [0, 1, 2])
+def test_comparison_rejects_legacy_runs_without_fingerprints(runs, missing):
+    for path in runs if missing == 2 else [runs[missing]]:
+        (path / "fingerprint.json").unlink()
+    with pytest.raises(ValueError, match="requires fingerprint.json"):
+        comparison_summary(runs)
+
+
+@pytest.mark.parametrize(
+    "saved", [{}, {"benchmarks_sha": ""}, {"benchmarks_sha": None}, []]
+)
+def test_comparison_rejects_missing_benchmark_hash(runs, saved):
+    (runs[0] / "fingerprint.json").write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match="requires a nonempty benchmarks_sha"):
+        comparison_summary(runs)
+
+
+def test_comparison_cli_rejects_unverified_runs_before_writing(runs, tmp_path, capsys):
+    (runs[0] / "fingerprint.json").unlink()
+    out = tmp_path / "comparison"
+    with pytest.raises(SystemExit) as exc:
+        main([*(str(path) for path in runs), "--out", str(out)])
+    assert exc.value.code == 2
+    assert "requires fingerprint.json" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_comparison_rejects_unmatched_or_duplicate_suites(runs):
     rewrite_records(runs[1], lambda rows: rows.append(rows[0]))
     with pytest.raises(ValueError, match="duplicate"):
@@ -126,10 +179,18 @@ def test_comparison_cli_writes_table_and_figure(runs, tmp_path):
     assert (out / "fig_comparison.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
-def test_single_run_cli_keeps_existing_outputs(runs):
+@pytest.mark.parametrize("unpriced", [False, True])
+def test_single_run_cli_keeps_existing_outputs(runs, unpriced):
+    (runs[0] / "fingerprint.json").unlink()
+    if unpriced:
+        rewrite_records(
+            runs[0], lambda rows: [row.update(cum_cost_usd=None) for row in rows]
+        )
     assert main([str(runs[0]), "--no-figures"]) == 0
     out = runs[0] / "analysis"
     summary = pd.read_csv(out / "summary.csv").set_index("approach")
     assert summary.loc["one_shot", "relative_mutation_score"] == 1.0
     assert (out / "paired.md").is_file()
     assert (out / "cost.csv").is_file()
+    if unpriced:
+        assert pd.read_csv(out / "cost.csv")["mean_cost_usd"].isna().all()

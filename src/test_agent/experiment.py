@@ -124,10 +124,10 @@ def run_llm(
         per_test_timeout=settings.per_test_timeout_seconds,
     )
     records = []
+    cumulative_cost: float | None = 0.0
     cumulative = {
         "input_tokens": 0,
         "output_tokens": 0,
-        "cost_usd": 0.0,
         "llm_seconds": 0.0,
     }
     for attempt in loop.attempts:
@@ -142,7 +142,11 @@ def run_llm(
         resp = attempt.generation.response
         cumulative["input_tokens"] += resp.input_tokens
         cumulative["output_tokens"] += resp.output_tokens
-        cumulative["cost_usd"] += resp.cost_usd
+        cumulative_cost = (
+            cumulative_cost + resp.cost_usd
+            if cumulative_cost is not None and resp.cost_usd is not None
+            else None
+        )
         cumulative["llm_seconds"] += resp.duration_seconds
         _save_attempt(raw_dir / bench.name / f"rep{rep}", attempt, run)
         records.append(
@@ -159,6 +163,9 @@ def run_llm(
                 "input_tokens": resp.input_tokens,
                 "output_tokens": resp.output_tokens,
                 "cost_usd": resp.cost_usd,
+                "premium_requests": resp.premium_requests,
+                "nano_aiu": resp.nano_aiu,
+                "cum_cost_usd": cumulative_cost,
                 **{f"cum_{k}": v for k, v in cumulative.items()},
                 **metrics.to_record(),
             }

@@ -101,8 +101,10 @@ Package layout: `src/test_agent/` (src layout, import as `test_agent`).
 - When adding a dependency, update **both** `pyproject.toml` and
   `requirements.txt`.
 - The team chose Claude, called through the Claude Code CLI (`claude -p`, see
-  `test_agent.agent.llm`), so no LLM SDK is a dependency. Do not add one, or
-  change provider or model for the experiment, without a team decision.
+  `test_agent.agent.llm`), so the default installation needs no LLM SDK.
+  The approved optional `copilot` extra supports local demos only; it does not
+  change the team experiment's provider or model. Do not change those defaults
+  or add another provider without a team decision.
 
 ## Integrity of results and the report
 

@@ -105,10 +105,12 @@ follow too).
       Implemented in `scripts/analyze_results.py`; run
       `python scripts/analyze_results.py results/sonnet results/haiku --out results/comparison`
       after Haiku is available. Writes `comparison.csv`, `comparison.md`, and
-      `fig_comparison.png`. Requires matching benchmark/approach/repetition suites
-      and identical mutant IDs/sources. Six offline tests cover the comparison,
-      legacy/unmeasured mutants, rejected mismatches, output files, and single-run
-      compatibility. The real cross-model analysis is still pending the Haiku run.
+      `fig_comparison.png`. Requires matching benchmark/approach/repetition suites,
+      matching saved benchmark fingerprints, and identical mutant IDs/sources.
+      Offline tests cover the comparison, legacy/unmeasured mutants, rejected
+      subject mismatches or missing fingerprints, output files, and single-run
+      compatibility. Legacy runs without fingerprints support single-run analysis
+      only. The real cross-model analysis is still pending the Haiku run.
 - [x] Add `.github/copilot-instructions.md` with one line pointing to `AGENTS.md`.
 - [ ] Report setup: choose the venue (see below), get its LaTeX/Word template,
       and create the report skeleton with the required sections.

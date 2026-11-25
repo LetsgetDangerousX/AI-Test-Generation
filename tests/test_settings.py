@@ -36,3 +36,17 @@ def test_values_are_read_from_environment():
 def test_api_key_is_not_in_repr():
     settings = load_settings({"TEST_AGENT_LLM_API_KEY": "placeholder-not-a-real-key"})
     assert "placeholder-not-a-real-key" not in repr(settings)
+
+
+def test_copilot_can_be_selected_locally_without_changing_defaults():
+    settings = load_settings(
+        {
+            "TEST_AGENT_LLM_PROVIDER": "copilot-sdk",
+            "TEST_AGENT_LLM_MODEL": "copilot-model",
+            "TEST_AGENT_COPILOT_RUNTIME_PATH": "custom-runtime",
+        }
+    )
+    assert settings.llm_provider == "copilot-sdk"
+    assert settings.llm_model == "copilot-model"
+    assert settings.copilot_runtime_path == "custom-runtime"
+    assert load_settings({}).llm_provider == "claude-cli"
