@@ -201,10 +201,12 @@ def main(argv: list[str] | None = None) -> int:
             with lock:
                 append_job(records_path, rows)
             final = rows[-1]
+            line = final["line_coverage"]
             print(
                 f"[{i}/{len(jobs)}] {kind} {bench.name} rep{rep}: "
                 f"attempts={len(rows)} validity={final['validity']:.2f} "
-                f"line={final['line_coverage']:.2f} detected={final['detected']} "
+                f"line={'n/a' if line is None else f'{line:.2f}'} "
+                f"detected={final['detected']} "
                 f"mutation={final.get('mutation_score')}"
             )
     print(f"Done. {failures} failed job(s). Results in {out}")
