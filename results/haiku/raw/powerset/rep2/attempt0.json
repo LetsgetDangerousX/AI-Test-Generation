@@ -1,0 +1,772 @@
+{
+  "prompt": "Write a pytest test file for the Python module `powerset`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from powerset import powerset`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nPower Set\n\nInput:\n    arr: A list\n\nPrecondition:\n    arr has no duplicate elements\n\nOutput:\n    A list of lists, each representing a different subset of arr. The empty set is always a subset of arr, and arr is always a subset of arr.\n\nExample:\n    >>> powerset(['a', 'b', 'c'])\n    [[], ['c'], ['b'], ['b', 'c'], ['a'], ['a', 'c'], ['a', 'b'], ['a', 'b', 'c']]\n\n## Source of `powerset.py` (line numbers for reference)\n   1 | \n   2 | def powerset(arr):\n   3 |     if arr:\n   4 |         first, *rest = arr\n   5 |         rest_subsets = powerset(rest)\n   6 |         return rest_subsets + [[first] + subset for subset in rest_subsets]\n   7 |     else:\n   8 |         return [[]]\n   9 |\n\n## Static analysis\n- def powerset(arr) (lines 2-8): 1 branch point(s); 1 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\n\nimport pytest\n\nfrom powerset import powerset\n\n\ndef _is_subsequence(sub, seq):\n    it = iter(seq)\n    return all(any(x is y or x == y for y in it) for x in sub)\n\n\ndef _expected_sets(arr):\n    return {\n        frozenset(c)\n        for r in range(len(arr) + 1)\n        for c in itertools.combinations(arr, r)\n    }\n\n\n# --- exact outputs -------------------------------------------------------\n\ndef test_spec_example_exact_order():\n    assert powerset(['a', 'b', 'c']) == [\n        [], ['c'], ['b'], ['b', 'c'], ['a'], ['a', 'c'], ['a', 'b'], ['a', 'b', 'c'],\n    ]\n\n\ndef test_empty_input_returns_single_empty_subset():\n    assert powerset([]) == [[]]\n\n\ndef test_single_element():\n    assert powerset(['x']) == [[], ['x']]\n\n\ndef test_two_elements_exact():\n    assert powerset(['a', 'b']) == [[], ['b'], ['a'], ['a', 'b']]\n\n\ndef test_three_integers_exact():\n    assert powerset([1, 2, 3]) == [\n        [], [3], [2], [2, 3], [1], [1, 3], [1, 2], [1, 2, 3],\n    ]\n\n\n@pytest.mark.parametrize(\n    \"arr, expected\",\n    [\n        ([0], [[], [0]]),\n        ([None], [[], [None]]),\n        ([\"\", \"x\"], [[], [\"x\"], [\"\"], [\"\", \"x\"]]),\n        ([(1, 2)], [[], [(1, 2)]]),\n        ([[1], [2]], [[], [[2]], [[1]], [[1], [2]]]),\n    ],\n)\ndef test_various_element_types_exact(arr, expected):\n    assert powerset(arr) == expected\n\n\n# --- structural properties -----------------------------------------------\n\n@pytest.mark.parametrize(\"n\", range(0, 13))\ndef test_count_is_two_to_the_n(n):\n    arr = list(range(n))\n    assert len(powerset(arr)) == 2 ** n\n\n\n@pytest.mark.parametrize(\"n\", range(0, 11))\ndef test_matches_reference_set_of_subsets(n):\n    arr = [f\"e{i}\" for i in range(n)]\n    result = powerset(arr)\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\n\n\n@pytest.mark.parametrize(\"n\", range(0, 11))\ndef test_all_subsets_are_distinct(n):\n    arr = list(range(n))\n    result = powerset(arr)\n    assert len({frozenset(s) for s in result}) == len(result)\n\n\n@pytest.mark.parametrize(\"n\", range(0, 11))\ndef test_each_subset_keeps_input_order(n):\n    arr = list(range(n))\n    for s in powerset(arr):\n        assert _is_subsequence(s, arr)\n        assert s == sorted(s)\n\n\ndef test_empty_set_is_present_exactly_once():\n    result = powerset(['a', 'b', 'c', 'd'])\n    assert [] in result\n    assert result.count([]) == 1\n\n\ndef test_full_set_is_present_exactly_once():\n    arr = ['a', 'b', 'c', 'd']\n    result = powerset(arr)\n    assert result.count(arr) == 1\n\n\ndef test_every_element_is_a_subset_of_input():\n    arr = [1, 2, 3, 4, 5]\n    for s in powerset(arr):\n        assert all(x in arr for x in s)\n\n\ndef test_every_subset_is_a_list():\n    for s in powerset([1, 2, 3]):\n        assert type(s) is list\n\n\ndef test_subset_sizes_follow_binomial_distribution():\n    n = 6\n    arr = list(range(n))\n    sizes = sorted(len(s) for s in powerset(arr))\n    expected = sorted(\n        r for r in range(n + 1) for _ in itertools.combinations(arr, r)\n    )\n    assert sizes == expected\n\n\ndef test_each_subset_contains_no_duplicates():\n    for s in powerset(['a', 'b', 'c', 'd']):\n        assert len(s) == len(set(s))\n\n\ndef test_inner_lists_are_distinct_objects():\n    result = powerset(list(range(6)))\n    assert len({id(s) for s in result}) == len(result)\n\n\ndef test_identity_of_elements_is_preserved():\n    sentinel = object()\n    result = powerset([sentinel])\n    assert result[1][0] is sentinel\n\n\n# --- side effects / independence -----------------------------------------\n\ndef test_input_list_is_not_mutated():\n    arr = ['a', 'b', 'c']\n    original = list(arr)\n    powerset(arr)\n    assert arr == original\n\n\ndef test_each_call_returns_fresh_result():\n    first = powerset(['a', 'b'])\n    first.append(['junk'])\n    first[1].append('z')\n    second = powerset(['a', 'b'])\n    assert second == [[], ['b'], ['a'], ['a', 'b']]\n\n\ndef test_mutating_one_subset_does_not_affect_others():\n    result = powerset(['a', 'b', 'c'])\n    result[1].append('zzz')\n    assert result[0] == []\n    assert result[2] == ['b']\n\n\ndef test_repeated_calls_are_deterministic():\n    arr = ['p', 'q', 'r', 's']\n    assert powerset(arr) == powerset(arr)\n\n\n# --- boundary values ------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [14, 15])\ndef test_larger_input_count_and_membership(n):\n    arr = list(range(n))\n    result = powerset(arr)\n    assert len(result) == 2 ** n\n    assert [] in result\n    assert arr in result\n    assert result.count([]) == 1\n    assert result.count(arr) == 1\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1254,
+    "output_tokens": 4370,
+    "cost_usd": 0.00227619,
+    "duration_seconds": 20.813000000000102,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_exact_order",
+      "test_empty_input_returns_single_empty_subset",
+      "test_single_element",
+      "test_two_elements_exact",
+      "test_three_integers_exact",
+      "test_various_element_types_exact",
+      "test_count_is_two_to_the_n",
+      "test_matches_reference_set_of_subsets",
+      "test_all_subsets_are_distinct",
+      "test_each_subset_keeps_input_order",
+      "test_empty_set_is_present_exactly_once",
+      "test_full_set_is_present_exactly_once",
+      "test_every_element_is_a_subset_of_input",
+      "test_every_subset_is_a_list",
+      "test_subset_sizes_follow_binomial_distribution",
+      "test_each_subset_contains_no_duplicates",
+      "test_inner_lists_are_distinct_objects",
+      "test_identity_of_elements_is_preserved",
+      "test_input_list_is_not_mutated",
+      "test_each_call_returns_fresh_result",
+      "test_mutating_one_subset_does_not_affect_others",
+      "test_repeated_calls_are_deterministic",
+      "test_larger_input_count_and_membership"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_single_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_three_integers_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_set_is_present_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_full_set_is_present_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_element_is_a_subset_of_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_is_a_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_follow_binomial_distribution",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_contains_no_duplicates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inner_lists_are_distinct_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identity_of_elements_is_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mutating_one_subset_does_not_affect_others",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_input_count_and_membership[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_input_count_and_membership[15]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.266000000000531,
+    "sandbox_error": null,
+    "log_tail": "......................................................................   [100%]\n70 passed in 0.66s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_order",
+        "outcome": "failed",
+        "message": "test_generated.py:24: in test_spec_example_exact_order\n    assert powerset(['a', 'b', 'c']) == [\nE   AssertionError: assert [['a', 'b', 'c']] == [[], ['c'], [...a', 'c'], ...]\nE     \nE     At index 0 diff: ['a', 'b', 'c'] != []\nE     Right contains 7 more items, first extra item: ['c']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_single_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element",
+        "outcome": "failed",
+        "message": "test_generated.py:34: in test_single_element\n    assert powerset(['x']) == [[], ['x']]\nE   AssertionError: assert [['x']] == [[], ['x']]\nE     \nE     At index 0 diff: ['x'] != []\nE     Right contains one more item: ['x']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_two_elements_exact\n    assert powerset(['a', 'b']) == [[], ['b'], ['a'], ['a', 'b']]\nE   AssertionError: assert [['a', 'b']] == [[], ['b'], ['a'], ['a', 'b']]\nE     \nE     At index 0 diff: ['a', 'b'] != []\nE     Right contains 3 more items, first extra item: ['b']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_three_integers_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:42: in test_three_integers_exact\n    assert powerset([1, 2, 3]) == [\nE   assert [[1, 2, 3]] == [[], [3], [2]..., [1, 3], ...]\nE     \nE     At index 0 diff: [1, 2, 3] != []\nE     Right contains 7 more items, first extra item: [3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_various_element_types_exact\n    assert powerset(arr) == expected\nE   assert [[0]] == [[], [0]]\nE     \nE     At index 0 diff: [0] != []\nE     Right contains one more item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_various_element_types_exact\n    assert powerset(arr) == expected\nE   assert [[None]] == [[], [None]]\nE     \nE     At index 0 diff: [None] != []\nE     Right contains one more item: [None]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_various_element_types_exact\n    assert powerset(arr) == expected\nE   AssertionError: assert [['', 'x']] == [[], ['x'], [''], ['', 'x']]\nE     \nE     At index 0 diff: ['', 'x'] != []\nE     Right contains 3 more items, first extra item: ['x']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_various_element_types_exact\n    assert powerset(arr) == expected\nE   assert [[(1, 2)]] == [[], [(1, 2)]]\nE     \nE     At index 0 diff: [(1, 2)] != []\nE     Right contains one more item: [(1, 2)]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_element_types_exact[arr4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_various_element_types_exact\n    assert powerset(arr) == expected\nE   assert [[[1], [2]]] == [[], [[2]], [[1]], [[1], [2]]]\nE     \nE     At index 0 diff: [[1], [2]] != []\nE     Right contains 3 more items, first extra item: [[2]]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 1)\nE    +  where 1 = len([[0]])\nE    +    where [[0]] = powerset([0])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 2)\nE    +  where 1 = len([[0, 1]])\nE    +    where [[0, 1]] = powerset([0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 3)\nE    +  where 1 = len([[0, 1, 2]])\nE    +    where [[0, 1, 2]] = powerset([0, 1, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 4)\nE    +  where 1 = len([[0, 1, 2, 3]])\nE    +    where [[0, 1, 2, 3]] = powerset([0, 1, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 5)\nE    +  where 1 = len([[0, 1, 2, 3, 4]])\nE    +    where [[0, 1, 2, 3, 4]] = powerset([0, 1, 2, 3, 4])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 6)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5]])\nE    +    where [[0, 1, 2, 3, 4, 5]] = powerset([0, 1, 2, 3, 4, 5])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 7)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 8)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 9)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 10)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 11)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_is_two_to_the_n[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_count_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 12)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'e0'})} == {frozenset(),...enset({'e0'})}\nE     \nE     Extra items in the right set:\nE     frozenset()\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'e0', 'e1'})} == {frozenset(),...{'e0', 'e1'})}\nE     \nE     Extra items in the right set:\nE     frozenset()\nE     frozenset({'e0'})\nE     frozenset({'e1'})\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'... 'e1', 'e2'})} == {frozenset(),..., 'e2'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e2'})\nE     frozenset({'e0', 'e1'})\nE     frozenset({'e1'})\nE     frozenset({'e0'})\nE     frozenset({'e1', 'e2'})...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'... 'e2', 'e3'})} == {frozenset(),...({'e3'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e2'})\nE     frozenset({'e0', 'e2', 'e3'})\nE     frozenset({'e2', 'e3'})\nE     frozenset({'e0', 'e3'})\nE     frozenset({'e0', 'e1'})...\nE     \nE     ...Full output truncated (11 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'... 'e3', 'e4'})} == {frozenset(),..., 'e2'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e0', 'e1', 'e2', 'e3'})\nE     frozenset({'e3', 'e4'})\nE     frozenset({'e0', 'e3', 'e4'})\nE     frozenset({'e0', 'e2', 'e3'})\nE     frozenset({'e0', 'e2', 'e3', 'e4'})...\nE     \nE     ...Full output truncated (27 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'... 'e4', 'e5'})} == {frozenset(),..., 'e4'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e0', 'e1', 'e2', 'e3'})\nE     frozenset({'e3', 'e4'})\nE     frozenset({'e0', 'e3', 'e4'})\nE     frozenset({'e0', 'e2', 'e3', 'e4'})\nE     frozenset({'e0', 'e2', 'e4'})...\nE     \nE     ...Full output truncated (59 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'..., 'e5', ...})} == {frozenset(),..., 'e6'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e0', 'e1', 'e2', 'e3'})\nE     frozenset({'e1', 'e2', 'e3', 'e4', 'e6'})\nE     frozenset({'e0', 'e1', 'e2', 'e4', 'e5', 'e6'})\nE     frozenset({'e0', 'e2', 'e5', 'e6'})\nE     frozenset({'e0', 'e2', 'e3', 'e4'})...\nE     \nE     ...Full output truncated (123 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'..., 'e5', ...})} == {frozenset(),..., 'e4'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e3', 'e4', 'e5', 'e6', 'e7'})\nE     frozenset({'e1', 'e2', 'e3', 'e4', 'e6'})\nE     frozenset({'e0', 'e1', 'e2', 'e5', 'e7'})\nE     frozenset({'e0', 'e1', 'e2', 'e4', 'e5', 'e6'})\nE     frozenset({'e0', 'e2', 'e3', 'e4'})...\nE     \nE     ...Full output truncated (251 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'..., 'e5', ...})} == {frozenset(),..., 'e4'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e0', 'e1', 'e2', 'e5', 'e7'})\nE     frozenset({'e0', 'e2', 'e3', 'e4'})\nE     frozenset({'e1', 'e2', 'e7', 'e8'})\nE     frozenset({'e0', 'e2', 'e4'})\nE     frozenset({'e0', 'e1', 'e3', 'e4', 'e6'})...\nE     \nE     ...Full output truncated (507 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_set_of_subsets[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_matches_reference_set_of_subsets\n    assert {frozenset(s) for s in result} == _expected_sets(arr)\nE   AssertionError: assert {frozenset({'..., 'e5', ...})} == {frozenset(),..., 'e9'}), ...}\nE     \nE     Extra items in the right set:\nE     frozenset({'e0', 'e4', 'e5', 'e6', 'e7', 'e9'})\nE     frozenset({'e1', 'e3', 'e4', 'e6', 'e8', 'e9'})\nE     frozenset({'e1', 'e2', 'e3', 'e5', 'e7', 'e9'})\nE     frozenset({'e0', 'e2', 'e4', 'e5', 'e8', 'e9'})\nE     frozenset({'e0', 'e1', 'e3', 'e4', 'e6'})...\nE     \nE     ...Full output truncated (1019 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_keeps_input_order[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_set_is_present_exactly_once",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_empty_set_is_present_exactly_once\n    assert [] in result\nE   AssertionError: assert [] in [['a', 'b', 'c', 'd']]"
+      },
+      {
+        "nodeid": "test_generated.py::test_full_set_is_present_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_element_is_a_subset_of_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_is_a_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_follow_binomial_distribution",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_subset_sizes_follow_binomial_distribution\n    assert sizes == expected\nE   assert [6] == [0, 1, 1, 1, 1, 1, ...]\nE     \nE     At index 0 diff: 6 != 0\nE     Right contains 63 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_contains_no_duplicates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inner_lists_are_distinct_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identity_of_elements_is_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:137: in test_identity_of_elements_is_preserved\n    assert result[1][0] is sentinel\nE   IndexError: list index out of range"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_result",
+        "outcome": "failed",
+        "message": "test_generated.py:154: in test_each_call_returns_fresh_result\n    assert second == [[], ['b'], ['a'], ['a', 'b']]\nE   AssertionError: assert [['a', 'b']] == [[], ['b'], ['a'], ['a', 'b']]\nE     \nE     At index 0 diff: ['a', 'b'] != []\nE     Right contains 3 more items, first extra item: ['b']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mutating_one_subset_does_not_affect_others",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_mutating_one_subset_does_not_affect_others\n    result[1].append('zzz')\nE   IndexError: list index out of range"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_input_count_and_membership[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:175: in test_larger_input_count_and_membership\n    assert len(result) == 2 ** n\nE   assert 1 == (2 ** 14)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_input_count_and_membership[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:175: in test_larger_input_count_and_membership\n    assert len(result) == 2 ** n\nE   assert 1 == (2 ** 15)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.8590000000003783,
+    "sandbox_error": null,
+    "log_tail": "st_generated.py::test_single_element - AssertionError: assert [['x']...\nFAILED test_generated.py::test_two_elements_exact - AssertionError: assert [[...\nFAILED test_generated.py::test_three_integers_exact - assert [[1, 2, 3]] == [...\nFAILED test_generated.py::test_various_element_types_exact[arr0-expected0] - ...\nFAILED test_generated.py::test_various_element_types_exact[arr1-expected1] - ...\nFAILED test_generated.py::test_various_element_types_exact[arr2-expected2] - ...\nFAILED test_generated.py::test_various_element_types_exact[arr3-expected3] - ...\nFAILED test_generated.py::test_various_element_types_exact[arr4-expected4] - ...\nFAILED test_generated.py::test_count_is_two_to_the_n[1] - assert 1 == (2 ** 1)\nFAILED test_generated.py::test_count_is_two_to_the_n[2] - assert 1 == (2 ** 2)\nFAILED test_generated.py::test_count_is_two_to_the_n[3] - assert 1 == (2 ** 3)\nFAILED test_generated.py::test_count_is_two_to_the_n[4] - assert 1 == (2 ** 4)\nFAILED test_generated.py::test_count_is_two_to_the_n[5] - assert 1 == (2 ** 5)\nFAILED test_generated.py::test_count_is_two_to_the_n[6] - assert 1 == (2 ** 6)\nFAILED test_generated.py::test_count_is_two_to_the_n[7] - assert 1 == (2 ** 7)\nFAILED test_generated.py::test_count_is_two_to_the_n[8] - assert 1 == (2 ** 8)\nFAILED test_generated.py::test_count_is_two_to_the_n[9] - assert 1 == (2 ** 9)\nFAILED test_generated.py::test_count_is_two_to_the_n[10] - assert 1 == (2 ** 10)\nFAILED test_generated.py::test_count_is_two_to_the_n[11] - assert 1 == (2 ** 11)\nFAILED test_generated.py::test_count_is_two_to_the_n[12] - assert 1 == (2 ** 12)\nFAILED test_generated.py::test_matches_reference_set_of_subsets[1] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[2] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[3] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[4] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[5] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[6] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[7] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[8] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[9] - Assertio...\nFAILED test_generated.py::test_matches_reference_set_of_subsets[10] - Asserti...\nFAILED test_generated.py::test_empty_set_is_present_exactly_once - AssertionE...\nFAILED test_generated.py::test_subset_sizes_follow_binomial_distribution - as...\nFAILED test_generated.py::test_identity_of_elements_is_preserved - IndexError...\nFAILED test_generated.py::test_each_call_returns_fresh_result - AssertionErro...\nFAILED test_generated.py::test_mutating_one_subset_does_not_affect_others - I...\nFAILED test_generated.py::test_larger_input_count_and_membership[14] - assert...\nFAILED test_generated.py::test_larger_input_count_and_membership[15] - assert...\n38 failed, 32 passed in 0.96s\n"
+  }
+}

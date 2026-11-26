@@ -1,0 +1,523 @@
+{
+  "prompt": "Write a pytest test file for the Python module `topological_ordering`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from topological_ordering import topological_ordering`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nTopological Sort\n\nInput:\n    nodes: A list of directed graph nodes\n\nPrecondition:\n    The input graph is acyclic\n\nOutput:\n    An OrderedSet containing the elements of nodes in an order that puts each node before all the nodes it has edges to\n\n## Source of `topological_ordering.py` (line numbers for reference)\n   1 | def topological_ordering(nodes):\n   2 |     ordered_nodes = [node for node in nodes if not node.incoming_nodes]\n   3 | \n   4 |     for node in ordered_nodes:\n   5 |         for nextnode in node.outgoing_nodes:\n   6 |             if set(ordered_nodes).issuperset(nextnode.incoming_nodes) and nextnode not in ordered_nodes:\n   7 |                 ordered_nodes.append(nextnode)\n   8 | \n   9 |     return ordered_nodes\n\n## Static analysis\n- def topological_ordering(nodes) (lines 1-9): 3 branch point(s); 3 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport random\n\nimport pytest\n\nfrom node import Node\nfrom topological_ordering import topological_ordering\n\n\ndef build_graph(names, edges):\n    \"\"\"Build Node objects with consistent incoming/outgoing lists.\n\n    Each node gets its own fresh lists so the shared mutable default\n    arguments in Node.__init__ are never touched.\n    \"\"\"\n    nodes = {\n        name: Node(value=name, incoming_nodes=[], outgoing_nodes=[])\n        for name in names\n    }\n    for u, v in edges:\n        nodes[u].outgoing_nodes.append(nodes[v])\n        nodes[v].incoming_nodes.append(nodes[u])\n    return nodes\n\n\ndef values(result):\n    return [n.value for n in result]\n\n\n# ---------- empty and trivial inputs ----------\n\ndef test_empty_input_returns_empty_list():\n    assert topological_ordering([]) == []\n\n\ndef test_single_node_no_edges():\n    g = build_graph([\"a\"], [])\n    assert values(topological_ordering([g[\"a\"]])) == [\"a\"]\n\n\ndef test_two_isolated_nodes_preserve_input_order():\n    g = build_graph([\"a\", \"b\"], [])\n    assert values(topological_ordering([g[\"b\"], g[\"a\"]])) == [\"b\", \"a\"]\n\n\ndef test_result_contains_same_node_objects():\n    g = build_graph([\"a\", \"b\"], [(\"a\", \"b\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"]])\n    assert result[0] is g[\"a\"]\n    assert result[1] is g[\"b\"]\n\n\ndef test_tuple_input_is_accepted():\n    g = build_graph([\"a\", \"b\"], [(\"a\", \"b\")])\n    result = topological_ordering((g[\"a\"], g[\"b\"]))\n    assert values(result) == [\"a\", \"b\"]\n\n\ndef test_result_is_list():\n    g = build_graph([\"a\"], [])\n    assert isinstance(topological_ordering([g[\"a\"]]), list)\n\n\n# ---------- small hand-traced graphs ----------\n\ndef test_simple_edge_orders_source_first():\n    g = build_graph([\"a\", \"b\"], [(\"a\", \"b\")])\n    assert values(topological_ordering([g[\"b\"], g[\"a\"]])) == [\"a\", \"b\"]\n\n\ndef test_chain_in_input_order():\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\")])\n    assert values(topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"]])) == [\"a\", \"b\", \"c\"]\n\n\ndef test_chain_in_reversed_input_order():\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\")])\n    assert values(topological_ordering([g[\"c\"], g[\"b\"], g[\"a\"]])) == [\"a\", \"b\", \"c\"]\n\n\ndef test_diamond_exact_order():\n    g = build_graph(\n        [\"a\", \"b\", \"c\", \"d\"],\n        [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\")],\n    )\n    result = topological_ordering([g[\"d\"], g[\"c\"], g[\"b\"], g[\"a\"]])\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_node_with_two_predecessors_reached_from_one_source():\n    # Edge a->c is seen before b->c, so c must be skipped on the first\n    # visit and appended only after b has been placed.\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"c\"), (\"a\", \"b\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"c\"], g[\"b\"], g[\"a\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_join_of_two_sources_places_join_after_both():\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"c\"), (\"b\", \"c\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"]])\n    assert values(result) == [\"a\", \"b\", \"c\"]\n\n\ndef test_multiple_disconnected_components_exact_order():\n    g = build_graph([\"a\", \"b\", \"c\", \"d\"], [(\"a\", \"b\"), (\"c\", \"d\")])\n    result = topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"], g[\"d\"]])\n    assert values(result) == [\"a\", \"c\", \"b\", \"d\"]\n\n\ndef test_isolated_node_mixed_with_edge():\n    g = build_graph([\"x\", \"a\", \"b\"], [(\"a\", \"b\")])\n    result = topological_ordering([g[\"x\"], g[\"a\"], g[\"b\"]])\n    assert values(result) == [\"x\", \"a\", \"b\"]\n\n\ndef test_star_graph_exact_order():\n    g = build_graph(\n        [\"r\", \"l1\", \"l2\", \"l3\"],\n        [(\"r\", \"l1\"), (\"r\", \"l2\"), (\"r\", \"l3\")],\n    )\n    result = topological_ordering([g[\"l1\"], g[\"l2\"], g[\"l3\"], g[\"r\"]])\n    assert values(result) == [\"r\", \"l1\", \"l2\", \"l3\"]\n\n\ndef test_inverted_star_graph_exact_order():\n    g = build_graph(\n        [\"c\", \"l1\", \"l2\", \"l3\"],\n        [(\"l1\", \"c\"), (\"l2\", \"c\"), (\"l3\", \"c\")],\n    )\n    result = topological_ordering([g[\"c\"], g[\"l3\"], g[\"l2\"], g[\"l1\"]])\n    assert values(result) == [\"l3\", \"l2\", \"l1\", \"c\"]\n\n\n# ---------- parametrized structural cases ----------\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 5, 10, 50])\ndef test_long_chain_reversed_input_gives_chain_order(n):\n    names = list(range(n))\n    edges = [(i, i + 1) for i in range(n - 1)]\n    g = build_graph(names, edges)\n    nodes = [g[i] for i in reversed(names)]\n    assert values(topological_ordering(nodes)) == names\n\n\n@pytest.mark.parametrize(\"n\", [2, 4, 8])\ndef test_independent_nodes_keep_input_order(n):\n    names = [f\"n{i}\" for i in range(n)]\n    g = build_graph(names, [])\n    nodes = [g[name] for name in reversed(names)]\n    assert values(topological_ordering(nodes)) == list(reversed(names))\n\n\n# ---------- randomized DAGs with fixed seeds ----------\n\n@pytest.mark.parametrize(\"seed\", [0, 1, 2, 3])\n@pytest.mark.parametrize(\"n\", [5, 20, 40])\ndef test_random_dag_produces_valid_topological_order(seed, n):\n    rng = random.Random(seed)\n    edges = []\n    for i in range(n):\n        for j in range(i + 1, n):\n            if rng.random() < 0.3:\n                edges.append((i, j))\n    g = build_graph(list(range(n)), edges)\n\n    input_order = list(range(n))\n    rng.shuffle(input_order)\n    result = topological_ordering([g[i] for i in input_order])\n\n    result_values = values(result)\n    # Every node appears exactly once.\n    assert sorted(result_values) == list(range(n))\n    # Every edge u->v places u before v.\n    position = {v: idx for idx, v in enumerate(result_values)}\n    for u, v in edges:\n        assert position[u] < position[v], f\"edge {u}->{v} violated\"\n\n\n@pytest.mark.parametrize(\"seed\", [7, 11])\ndef test_random_dag_is_deterministic_across_calls(seed):\n    rng = random.Random(seed)\n    n = 15\n    edges = [(i, j) for i in range(n) for j in range(i + 1, n) if rng.random() < 0.25]\n    g = build_graph(list(range(n)), edges)\n    nodes = [g[i] for i in range(n)]\n    first = values(topological_ordering(nodes))\n    second = values(topological_ordering(nodes))\n    assert first == second\n\n\n# ---------- side effects ----------\n\ndef test_input_list_is_not_modified():\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\")])\n    nodes = [g[\"c\"], g[\"b\"], g[\"a\"]]\n    snapshot = list(nodes)\n    topological_ordering(nodes)\n    assert nodes == snapshot\n\n\ndef test_graph_structure_is_not_modified():\n    g = build_graph([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"c\")])\n    before = {\n        name: (\n            [n.value for n in node.incoming_nodes],\n            [n.value for n in node.outgoing_nodes],\n        )\n        for name, node in g.items()\n    }\n    topological_ordering(list(g.values()))\n    after = {\n        name: (\n            [n.value for n in node.incoming_nodes],\n            [n.value for n in node.outgoing_nodes],\n        )\n        for name, node in g.items()\n    }\n    assert after == before\n\n\n# ---------- error conditions ----------\n\n@pytest.mark.parametrize(\n    \"bad_input, exc\",\n    [\n        (None, TypeError),\n        (5, TypeError),\n    ],\n)\ndef test_non_iterable_input_raises_type_error(bad_input, exc):\n    with pytest.raises(exc):\n        topological_ordering(bad_input)\n\n\n@pytest.mark.parametrize(\n    \"bad_nodes\",\n    [\n        [object()],\n        [None],\n    ],\n)\ndef test_elements_without_incoming_nodes_raise_attribute_error(bad_nodes):\n    with pytest.raises(AttributeError):\n        topological_ordering(bad_nodes)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1481,
+    "output_tokens": 8468,
+    "cost_usd": 0.004327269999999999,
+    "duration_seconds": 38.82800000000043,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_empty_input_returns_empty_list",
+      "test_single_node_no_edges",
+      "test_two_isolated_nodes_preserve_input_order",
+      "test_result_contains_same_node_objects",
+      "test_tuple_input_is_accepted",
+      "test_result_is_list",
+      "test_simple_edge_orders_source_first",
+      "test_chain_in_input_order",
+      "test_chain_in_reversed_input_order",
+      "test_diamond_exact_order",
+      "test_node_with_two_predecessors_reached_from_one_source",
+      "test_join_of_two_sources_places_join_after_both",
+      "test_multiple_disconnected_components_exact_order",
+      "test_isolated_node_mixed_with_edge",
+      "test_star_graph_exact_order",
+      "test_inverted_star_graph_exact_order",
+      "test_long_chain_reversed_input_gives_chain_order",
+      "test_independent_nodes_keep_input_order",
+      "test_random_dag_produces_valid_topological_order",
+      "test_random_dag_is_deterministic_across_calls",
+      "test_input_list_is_not_modified",
+      "test_graph_structure_is_not_modified",
+      "test_non_iterable_input_raises_type_error",
+      "test_elements_without_incoming_nodes_raise_attribute_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_no_edges",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_isolated_nodes_preserve_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_same_node_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_simple_edge_orders_source_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_reversed_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_node_with_two_predecessors_reached_from_one_source",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_of_two_sources_places_join_after_both",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_disconnected_components_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_node_mixed_with_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_star_graph_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inverted_star_graph_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_is_deterministic_across_calls[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_is_deterministic_across_calls[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_graph_structure_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[None-TypeError]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[5-TypeError]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_without_incoming_nodes_raise_attribute_error[bad_nodes0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_without_incoming_nodes_raise_attribute_error[bad_nodes1]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.2340000000003783,
+    "sandbox_error": null,
+    "log_tail": ".............................................                            [100%]\n45 passed in 0.31s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_no_edges",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_isolated_nodes_preserve_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_same_node_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_simple_edge_orders_source_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_input_order",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_chain_in_input_order\n    assert values(topological_ordering([g[\"a\"], g[\"b\"], g[\"c\"]])) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c']\nE     \nE     Right contains 2 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_reversed_input_order",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_chain_in_reversed_input_order\n    assert values(topological_ordering([g[\"c\"], g[\"b\"], g[\"a\"]])) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c']\nE     \nE     Right contains 2 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_exact_order",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_diamond_exact_order\n    assert values(result) == [\"a\", \"b\", \"c\", \"d\"]\nE   AssertionError: assert ['a'] == ['a', 'b', 'c', 'd']\nE     \nE     Right contains 3 more items, first extra item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_node_with_two_predecessors_reached_from_one_source",
+        "outcome": "failed",
+        "message": "test_generated.py:94: in test_node_with_two_predecessors_reached_from_one_source\n    assert values(result) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a', 'c', 'b'] == ['a', 'b', 'c']\nE     \nE     At index 1 diff: 'c' != 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_of_two_sources_places_join_after_both",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_disconnected_components_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_node_mixed_with_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_star_graph_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inverted_star_graph_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:141: in test_long_chain_reversed_input_gives_chain_order\n    assert values(topological_ordering(nodes)) == names\nE   assert [0] == [0, 1, 2]\nE     \nE     Right contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:141: in test_long_chain_reversed_input_gives_chain_order\n    assert values(topological_ordering(nodes)) == names\nE   assert [0] == [0, 1, 2, 3, 4]\nE     \nE     Right contains 4 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:141: in test_long_chain_reversed_input_gives_chain_order\n    assert values(topological_ordering(nodes)) == names\nE   assert [0] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     Right contains 9 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reversed_input_gives_chain_order[50]",
+        "outcome": "failed",
+        "message": "test_generated.py:141: in test_long_chain_reversed_input_gives_chain_order\n    assert values(topological_ordering(nodes)) == names\nE   assert [0] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     Right contains 49 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_nodes_keep_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[5-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 2, 4] == [0, 1, 2, 3, 4]\nE     \nE     At index 1 diff: 2 != 1\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 2, 3, 7, 15, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 4 diff: 7 != 4\nE     Right contains 11 more items, first extra item: 9\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 17] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 17 != 1\nE     Right contains 18 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 5, 7, 17, 18] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 5 != 2\nE     Right contains 14 more items, first extra item: 6\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[20-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 2] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 2 != 1\nE     Right contains 18 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 2, 5, 38] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 5 != 3\nE     Right contains 35 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     Right contains 39 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 2, 37, 38] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 37 != 3\nE     Right contains 35 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_produces_valid_topological_order[40-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 4, 5, 30, 38, 39] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 4 != 1\nE     Right contains 34 more items, first extra item: 6\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_is_deterministic_across_calls[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_is_deterministic_across_calls[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_graph_structure_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[None-TypeError]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[5-TypeError]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_without_incoming_nodes_raise_attribute_error[bad_nodes0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_without_incoming_nodes_raise_attribute_error[bad_nodes1]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 1.7029999999995198,
+    "sandbox_error": null,
+    "log_tail": " to get more diff\n____________ test_random_dag_produces_valid_topological_order[40-0] ____________\ntest_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 2, 5, 38] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 5 != 3\nE     Right contains 35 more items, first extra item: 5\nE     Use -v to get more diff\n____________ test_random_dag_produces_valid_topological_order[40-1] ____________\ntest_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     Right contains 39 more items, first extra item: 1\nE     Use -v to get more diff\n____________ test_random_dag_produces_valid_topological_order[40-2] ____________\ntest_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 1, 2, 37, 38] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 37 != 3\nE     Right contains 35 more items, first extra item: 5\nE     Use -v to get more diff\n____________ test_random_dag_produces_valid_topological_order[40-3] ____________\ntest_generated.py:171: in test_random_dag_produces_valid_topological_order\n    assert sorted(result_values) == list(range(n))\nE   assert [0, 4, 5, 30, 38, 39] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 4 != 1\nE     Right contains 34 more items, first extra item: 6\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_chain_in_input_order - AssertionError: assert ...\nFAILED test_generated.py::test_chain_in_reversed_input_order - AssertionError...\nFAILED test_generated.py::test_diamond_exact_order - AssertionError: assert [...\nFAILED test_generated.py::test_node_with_two_predecessors_reached_from_one_source\nFAILED test_generated.py::test_long_chain_reversed_input_gives_chain_order[3]\nFAILED test_generated.py::test_long_chain_reversed_input_gives_chain_order[5]\nFAILED test_generated.py::test_long_chain_reversed_input_gives_chain_order[10]\nFAILED test_generated.py::test_long_chain_reversed_input_gives_chain_order[50]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[5-3]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[20-0]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[20-1]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[20-2]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[20-3]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[40-0]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[40-1]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[40-2]\nFAILED test_generated.py::test_random_dag_produces_valid_topological_order[40-3]\n17 failed, 28 passed in 0.25s\n"
+  }
+}

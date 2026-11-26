@@ -1,0 +1,466 @@
+{
+  "prompt": "Write a pytest test file for the Python module `topological_ordering`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from topological_ordering import topological_ordering`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nTopological Sort\n\nInput:\n    nodes: A list of directed graph nodes\n\nPrecondition:\n    The input graph is acyclic\n\nOutput:\n    An OrderedSet containing the elements of nodes in an order that puts each node before all the nodes it has edges to\n\n## Source of `topological_ordering.py` (line numbers for reference)\n   1 | def topological_ordering(nodes):\n   2 |     ordered_nodes = [node for node in nodes if not node.incoming_nodes]\n   3 | \n   4 |     for node in ordered_nodes:\n   5 |         for nextnode in node.outgoing_nodes:\n   6 |             if set(ordered_nodes).issuperset(nextnode.incoming_nodes) and nextnode not in ordered_nodes:\n   7 |                 ordered_nodes.append(nextnode)\n   8 | \n   9 |     return ordered_nodes\n\n## Static analysis\n- def topological_ordering(nodes) (lines 1-9): 3 branch point(s); 3 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport random\n\nimport pytest\n\nfrom node import Node\nfrom topological_ordering import topological_ordering\n\n\ndef make_nodes(n):\n    \"\"\"Create n independent nodes with fresh (non-shared) edge lists.\"\"\"\n    return [Node(value=i, incoming_nodes=[], outgoing_nodes=[]) for i in range(n)]\n\n\ndef link(src, dst):\n    \"\"\"Add a directed edge src -> dst, keeping both adjacency lists in sync.\"\"\"\n    src.outgoing_nodes.append(dst)\n    dst.incoming_nodes.append(src)\n\n\ndef values(nodes):\n    return [n.value for n in nodes]\n\n\n# ---------------------------------------------------------------------------\n# Normal cases\n# ---------------------------------------------------------------------------\n\ndef test_empty_input_returns_empty_list():\n    assert topological_ordering([]) == []\n\n\ndef test_single_isolated_node():\n    (a,) = make_nodes(1)\n    assert topological_ordering([a]) == [a]\n\n\ndef test_isolated_nodes_keep_input_order():\n    a, b, c = make_nodes(3)\n    assert topological_ordering([c, a, b]) == [c, a, b]\n\n\ndef test_chain_in_forward_order():\n    a, b, c = make_nodes(3)\n    link(a, b)\n    link(b, c)\n    assert topological_ordering([a, b, c]) == [a, b, c]\n\n\ndef test_chain_given_reversed_input_still_orders_correctly():\n    a, b, c = make_nodes(3)\n    link(a, b)\n    link(b, c)\n    assert topological_ordering([c, b, a]) == [a, b, c]\n\n\ndef test_diamond_exact_order():\n    a, b, c, d = make_nodes(4)\n    link(a, b)\n    link(a, c)\n    link(b, d)\n    link(c, d)\n    assert values(topological_ordering([a, b, c, d])) == [0, 1, 2, 3]\n\n\ndef test_join_node_waits_for_all_predecessors():\n    # Edge order is arranged so c is examined while b is still unplaced.\n    a, b, c = make_nodes(3)\n    link(a, c)\n    link(a, b)\n    link(b, c)\n    assert topological_ordering([a, b, c]) == [a, b, c]\n\n\ndef test_multiple_roots_feeding_one_join():\n    a, b, c = make_nodes(3)\n    link(a, c)\n    link(b, c)\n    assert topological_ordering([a, b, c]) == [a, b, c]\n\n\ndef test_two_disconnected_chains_exact_order():\n    a, b, c, d = make_nodes(4)\n    link(a, b)\n    link(c, d)\n    assert topological_ordering([a, c, b, d]) == [a, c, b, d]\n\n\ndef test_fan_out_from_single_root():\n    nodes = make_nodes(201)\n    root = nodes[0]\n    leaves = nodes[1:]\n    for leaf in leaves:\n        link(root, leaf)\n    result = topological_ordering(nodes)\n    assert values(result) == list(range(201))\n\n\ndef test_long_chain_exact_order():\n    nodes = make_nodes(200)\n    for i in range(199):\n        link(nodes[i], nodes[i + 1])\n    assert values(topological_ordering(list(reversed(nodes)))) == list(range(200))\n\n\n# ---------------------------------------------------------------------------\n# Parametrized small graphs with exact expected values\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"n_nodes, edges, input_order, expected\",\n    [\n        (1, [], [0], [0]),\n        (2, [], [1, 0], [1, 0]),\n        (2, [(0, 1)], [1, 0], [0, 1]),\n        (2, [(1, 0)], [0, 1], [1, 0]),\n        (3, [(0, 1), (1, 2)], [2, 1, 0], [0, 1, 2]),\n        (3, [(2, 0)], [0, 1, 2], [2, 0, 1]),\n        (4, [(0, 1), (2, 3)], [0, 2, 1, 3], [0, 2, 1, 3]),\n    ],\n)\ndef test_small_graphs_exact_order(n_nodes, edges, input_order, expected):\n    nodes = make_nodes(n_nodes)\n    for src, dst in edges:\n        link(nodes[src], nodes[dst])\n    ordered = topological_ordering([nodes[i] for i in input_order])\n    assert values(ordered) == expected\n\n\n# ---------------------------------------------------------------------------\n# Identity, purity, and non-mutation\n# ---------------------------------------------------------------------------\n\ndef test_result_contains_the_same_node_objects():\n    a, b, c = make_nodes(3)\n    link(a, b)\n    link(b, c)\n    result = topological_ordering([a, b, c])\n    assert len(result) == 3\n    assert result[0] is a\n    assert result[1] is b\n    assert result[2] is c\n\n\ndef test_input_list_is_not_mutated():\n    a, b, c, d = make_nodes(4)\n    link(a, b)\n    link(a, c)\n    link(b, d)\n    link(c, d)\n    nodes = [d, c, b, a]\n    snapshot = list(nodes)\n    topological_ordering(nodes)\n    assert nodes == snapshot\n\n\ndef test_edge_lists_are_not_mutated():\n    a, b, c = make_nodes(3)\n    link(a, b)\n    link(b, c)\n    before = [(list(n.incoming_nodes), list(n.outgoing_nodes)) for n in (a, b, c)]\n    topological_ordering([a, b, c])\n    after = [(list(n.incoming_nodes), list(n.outgoing_nodes)) for n in (a, b, c)]\n    assert before == after\n\n\ndef test_repeated_calls_give_identical_results():\n    a, b, c, d = make_nodes(4)\n    link(a, b)\n    link(a, c)\n    link(b, d)\n    link(c, d)\n    first = topological_ordering([a, b, c, d])\n    second = topological_ordering([a, b, c, d])\n    assert first == second\n\n\n# ---------------------------------------------------------------------------\n# Property-style checks on seeded random DAGs\n# ---------------------------------------------------------------------------\n\ndef build_random_dag(seed, size=25, density=0.15):\n    rng = random.Random(seed)\n    nodes = make_nodes(size)\n    # Edges only go from lower to higher index, guaranteeing acyclicity.\n    for i in range(size):\n        for j in range(i + 1, size):\n            if rng.random() < density:\n                link(nodes[i], nodes[j])\n    shuffled = nodes[:]\n    rng.shuffle(shuffled)\n    return nodes, shuffled\n\n\n@pytest.mark.parametrize(\"seed\", [0, 1, 2, 3, 4, 42])\ndef test_random_dag_contains_every_node_exactly_once(seed):\n    nodes, shuffled = build_random_dag(seed)\n    result = topological_ordering(shuffled)\n    assert sorted(values(result)) == list(range(len(nodes)))\n\n\n@pytest.mark.parametrize(\"seed\", [0, 1, 2, 3, 4, 42])\ndef test_random_dag_every_node_precedes_its_successors(seed):\n    nodes, shuffled = build_random_dag(seed)\n    result = topological_ordering(shuffled)\n    position = {id(n): idx for idx, n in enumerate(result)}\n    for u in nodes:\n        for v in u.outgoing_nodes:\n            assert position[id(u)] < position[id(v)], (\n                f\"edge {u.value}->{v.value} violated: \"\n                f\"{position[id(u)]} !< {position[id(v)]}\"\n            )\n\n\n@pytest.mark.parametrize(\"seed\", [7, 8, 9])\ndef test_random_dag_result_is_deterministic_for_same_input(seed):\n    _, shuffled = build_random_dag(seed)\n    assert values(topological_ordering(shuffled)) == values(\n        topological_ordering(shuffled)\n    )\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        topological_ordering(None)\n\n\ndef test_non_iterable_input_raises_type_error():\n    with pytest.raises(TypeError):\n        topological_ordering(42)\n\n\ndef test_objects_without_edge_attributes_raise_attribute_error():\n    with pytest.raises(AttributeError):\n        topological_ordering([object()])\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1481,
+    "output_tokens": 8150,
+    "cost_usd": 0.004168269999999999,
+    "duration_seconds": 35.89100000000053,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_empty_input_returns_empty_list",
+      "test_single_isolated_node",
+      "test_isolated_nodes_keep_input_order",
+      "test_chain_in_forward_order",
+      "test_chain_given_reversed_input_still_orders_correctly",
+      "test_diamond_exact_order",
+      "test_join_node_waits_for_all_predecessors",
+      "test_multiple_roots_feeding_one_join",
+      "test_two_disconnected_chains_exact_order",
+      "test_fan_out_from_single_root",
+      "test_long_chain_exact_order",
+      "test_small_graphs_exact_order",
+      "test_result_contains_the_same_node_objects",
+      "test_input_list_is_not_mutated",
+      "test_edge_lists_are_not_mutated",
+      "test_repeated_calls_give_identical_results",
+      "test_random_dag_contains_every_node_exactly_once",
+      "test_random_dag_every_node_precedes_its_successors",
+      "test_random_dag_result_is_deterministic_for_same_input",
+      "test_none_input_raises_type_error",
+      "test_non_iterable_input_raises_type_error",
+      "test_objects_without_edge_attributes_raise_attribute_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_isolated_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_nodes_keep_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_forward_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_given_reversed_input_still_orders_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_node_waits_for_all_predecessors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_roots_feeding_one_join",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_disconnected_chains_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_fan_out_from_single_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[1-edges0-input_order0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges1-input_order1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges2-input_order2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges3-input_order3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[3-edges4-input_order4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[3-edges5-input_order5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:126: in test_small_graphs_exact_order\n    assert values(ordered) == expected\nE   assert [1, 2, 0] == [2, 0, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[4-edges6-input_order6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_the_same_node_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_lists_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_identical_results",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_objects_without_edge_attributes_raise_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 7.344000000000051,
+    "sandbox_error": null,
+    "log_tail": "................F.......................                                 [100%]\n=================================== FAILURES ===================================\n________ test_small_graphs_exact_order[3-edges5-input_order5-expected5] ________\ntest_generated.py:126: in test_small_graphs_exact_order\n    assert values(ordered) == expected\nE   assert [1, 2, 0] == [2, 0, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_small_graphs_exact_order[3-edges5-input_order5-expected5]\n1 failed, 39 passed in 0.71s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_isolated_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_nodes_keep_input_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_forward_order",
+        "outcome": "failed",
+        "message": "test_generated.py:46: in test_chain_in_forward_order\n    assert topological_ordering([a, b, c]) == [a, b, c]\nE   assert [<node.Node o...7751c08ddd30>] == [<node.Node o...7751c08dde80>]\nE     \nE     Right contains 2 more items, first extra item: <node.Node object at 0x7751c08dde20>\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_given_reversed_input_still_orders_correctly",
+        "outcome": "failed",
+        "message": "test_generated.py:53: in test_chain_given_reversed_input_still_orders_correctly\n    assert topological_ordering([c, b, a]) == [a, b, c]\nE   assert [<node.Node o...7751c08dee70>] == [<node.Node o...7751c08dd8b0>]\nE     \nE     Right contains 2 more items, first extra item: <node.Node object at 0x7751c08dd7f0>\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_exact_order",
+        "outcome": "failed",
+        "message": "test_generated.py:62: in test_diamond_exact_order\n    assert values(topological_ordering([a, b, c, d])) == [0, 1, 2, 3]\nE   assert [0] == [0, 1, 2, 3]\nE     \nE     Right contains 3 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_node_waits_for_all_predecessors",
+        "outcome": "failed",
+        "message": "test_generated.py:71: in test_join_node_waits_for_all_predecessors\n    assert topological_ordering([a, b, c]) == [a, b, c]\nE   assert [<node.Node o...7751c08e3e60>] == [<node.Node o...7751c08e3fe0>]\nE     \nE     At index 1 diff: <node.Node object at 0x7751c08e3fe0> != <node.Node object at 0x7751c08e3e60>\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_roots_feeding_one_join",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_disconnected_chains_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_fan_out_from_single_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_exact_order",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_long_chain_exact_order\n    assert values(topological_ordering(list(reversed(nodes)))) == list(range(200))\nE   assert [0] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     Right contains 199 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[1-edges0-input_order0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges1-input_order1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges2-input_order2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[2-edges3-input_order3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[3-edges4-input_order4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:126: in test_small_graphs_exact_order\n    assert values(ordered) == expected\nE   assert [0] == [0, 1, 2]\nE     \nE     Right contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs_exact_order[4-edges6-input_order6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_the_same_node_objects",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_result_contains_the_same_node_objects\n    assert len(result) == 3\nE   assert 1 == 3\nE    +  where 1 = len([<node.Node object at 0x7751c09044a0>])"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_lists_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_identical_results",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 1, 2, 4, 5, 7, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 4 != 3\nE     Right contains 12 more items, first extra item: 13\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 2, 3, 5, 12, 21, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 2 != 1\nE     Right contains 18 more items, first extra item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 1, 2, 5, 6, 8, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 5 != 3\nE     Right contains 14 more items, first extra item: 11\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 1, 2, 4, 5, 6, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 3 diff: 4 != 3\nE     Right contains 10 more items, first extra item: 15\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 1, 7, 8, 17, 22, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 7 != 2\nE     Right contains 17 more items, first extra item: 8\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_contains_every_node_exactly_once[42]",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_random_dag_contains_every_node_exactly_once\n    assert sorted(values(result)) == list(range(len(nodes)))\nE   assert [0, 1, 2, 3, 5, 6, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 4 diff: 5 != 4\nE     Right contains 9 more items, first extra item: 16\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006737072"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006592880"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006600320"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006596480"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006591296"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_every_node_precedes_its_successors[42]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006584368"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dag_result_is_deterministic_for_same_input[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_objects_without_edge_attributes_raise_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 7.45299999999952,
+    "sandbox_error": null,
+    "log_tail": "] _____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006737072\n____________ test_random_dag_every_node_precedes_its_successors[1] _____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006592880\n____________ test_random_dag_every_node_precedes_its_successors[2] _____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006600320\n____________ test_random_dag_every_node_precedes_its_successors[3] _____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006596480\n____________ test_random_dag_every_node_precedes_its_successors[4] _____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006591296\n____________ test_random_dag_every_node_precedes_its_successors[42] ____________\ntest_generated.py:208: in test_random_dag_every_node_precedes_its_successors\n    assert position[id(u)] < position[id(v)], (\nE   KeyError: 131193006584368\n=========================== short test summary info ============================\nFAILED test_generated.py::test_chain_in_forward_order - assert [<node.Node o....\nFAILED test_generated.py::test_chain_given_reversed_input_still_orders_correctly\nFAILED test_generated.py::test_diamond_exact_order - assert [0] == [0, 1, 2, 3]\nFAILED test_generated.py::test_join_node_waits_for_all_predecessors - assert ...\nFAILED test_generated.py::test_long_chain_exact_order - assert [0] == [0, 1, ...\nFAILED test_generated.py::test_small_graphs_exact_order[3-edges4-input_order4-expected4]\nFAILED test_generated.py::test_result_contains_the_same_node_objects - assert...\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[0]\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[1]\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[2]\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[3]\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[4]\nFAILED test_generated.py::test_random_dag_contains_every_node_exactly_once[42]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[0]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[1]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[2]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[3]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[4]\nFAILED test_generated.py::test_random_dag_every_node_precedes_its_successors[42]\n19 failed, 20 passed, 1 deselected in 1.74s\n"
+  }
+}

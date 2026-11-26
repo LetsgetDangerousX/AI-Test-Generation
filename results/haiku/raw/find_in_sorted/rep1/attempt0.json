@@ -1,0 +1,981 @@
+{
+  "prompt": "Write a pytest test file for the Python module `find_in_sorted`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from find_in_sorted import find_in_sorted`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nBinary Search\n\nInput:\n    arr: A sorted list of ints\n    x: A value to find\n\nOutput:\n    An index i such that arr[i] == x, or -1 if x not in arr\n\nExample:\n    >>> find_in_sorted([3, 4, 5, 5, 5, 5, 6], 5)\n    3\n\n## Source of `find_in_sorted.py` (line numbers for reference)\n   1 | \n   2 | def find_in_sorted(arr, x):\n   3 |     def binsearch(start, end):\n   4 |         if start == end:\n   5 |             return -1\n   6 |         mid = start + (end - start) // 2\n   7 |         if x < arr[mid]:\n   8 |             return binsearch(start, mid)\n   9 |         elif x > arr[mid]:\n  10 |             return binsearch(mid + 1, end)\n  11 |         else:\n  12 |             return mid\n  13 | \n  14 |     return binsearch(0, len(arr))\n\n## Static analysis\n- def find_in_sorted(arr, x) (lines 2-14): 3 branch point(s); 0 loop(s)",
+  "response": {
+    "text": "```python\nimport bisect\nimport random\n\nimport pytest\n\nfrom find_in_sorted import find_in_sorted\n\n\ndef expected_contains(arr, x):\n    \"\"\"Reference membership check using the standard library bisect module.\"\"\"\n    i = bisect.bisect_left(arr, x)\n    return i < len(arr) and arr[i] == x\n\n\ndef assert_valid_result(arr, x, result):\n    \"\"\"Result must be -1 when x is absent, otherwise a valid index holding x.\"\"\"\n    assert type(result) is int\n    if expected_contains(arr, x):\n        assert 0 <= result < len(arr), f\"index {result} out of range for {arr!r}\"\n        assert arr[result] == x, f\"arr[{result}]={arr[result]} != {x} in {arr!r}\"\n    else:\n        assert result == -1, f\"expected -1 for missing {x} in {arr!r}, got {result}\"\n\n\n# --- Spec example --------------------------------------------------------\n\ndef test_spec_example_returns_3():\n    assert find_in_sorted([3, 4, 5, 5, 5, 5, 6], 5) == 3\n\n\n# --- Empty input ---------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [0, 1, -1, 10**9, -(10**9)])\ndef test_empty_list_always_returns_minus_one(x):\n    assert find_in_sorted([], x) == -1\n\n\n# --- Single element ------------------------------------------------------\n\ndef test_single_element_found_returns_zero():\n    assert find_in_sorted([7], 7) == 0\n\n\n@pytest.mark.parametrize(\"x\", [6, 8, 0, -7])\ndef test_single_element_missing_returns_minus_one(x):\n    assert find_in_sorted([7], x) == -1\n\n\ndef test_single_element_negative_found():\n    assert find_in_sorted([-3], -3) == 0\n\n\n# --- Boundary positions: first and last element --------------------------\n\n@pytest.mark.parametrize(\n    \"arr\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [10, 20, 30, 40, 50],\n        [-5, -2, 0, 9, 100],\n        list(range(0, 1000, 7)),\n    ],\n)\ndef test_first_and_last_elements_found(arr):\n    assert find_in_sorted(arr, arr[0]) == 0\n    assert find_in_sorted(arr, arr[-1]) == len(arr) - 1\n\n\n@pytest.mark.parametrize(\n    \"arr\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [10, 20, 30, 40, 50],\n        [-5, -2, 0, 9, 100],\n    ],\n)\ndef test_values_just_outside_range_are_missing(arr):\n    assert find_in_sorted(arr, arr[0] - 1) == -1\n    assert find_in_sorted(arr, arr[-1] + 1) == -1\n\n\n# --- Missing values in the middle ----------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, x\",\n    [\n        ([2, 4, 6, 8], 5),\n        ([2, 4, 6, 8], 3),\n        ([2, 4, 6, 8], 7),\n        ([1, 3, 5, 7, 9, 11], 4),\n        ([1, 3, 5, 7, 9, 11], 10),\n        ([0, 100, 200], 150),\n        ([-10, -5, 0, 5, 10], -7),\n        ([-10, -5, 0, 5, 10], 3),\n    ],\n)\ndef test_missing_value_between_elements_returns_minus_one(arr, x):\n    assert find_in_sorted(arr, x) == -1\n\n\ndef test_value_below_minimum_returns_minus_one():\n    assert find_in_sorted([2, 4, 6], 1) == -1\n\n\ndef test_value_above_maximum_returns_minus_one():\n    assert find_in_sorted([2, 4, 6], 7) == -1\n\n\n# --- Exact index for unique values ---------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([1, 2, 3, 4, 5], 1, 0),\n        ([1, 2, 3, 4, 5], 2, 1),\n        ([1, 2, 3, 4, 5], 3, 2),\n        ([1, 2, 3, 4, 5], 4, 3),\n        ([1, 2, 3, 4, 5], 5, 4),\n        ([-4, -1, 0, 6, 11, 20], 11, 4),\n        ([-4, -1, 0, 6, 11, 20], -4, 0),\n        ([-4, -1, 0, 6, 11, 20], 0, 2),\n    ],\n)\ndef test_unique_values_return_exact_index(arr, x, expected):\n    assert find_in_sorted(arr, x) == expected\n\n\n# --- Exhaustive small sizes ----------------------------------------------\n\n@pytest.mark.parametrize(\"n\", range(1, 26))\ndef test_exhaustive_present_and_absent_for_small_sizes(n):\n    arr = list(range(0, 2 * n, 2))  # 0, 2, 4, ..., 2n-2 (all unique)\n    for i, v in enumerate(arr):\n        assert find_in_sorted(arr, v) == i\n    for v in range(-1, 2 * n):\n        if v % 2 == 1:\n            assert find_in_sorted(arr, v) == -1\n    assert find_in_sorted(arr, -2) == -1\n    assert find_in_sorted(arr, 2 * n) == -1\n\n\n# --- Duplicates ----------------------------------------------------------\n\ndef test_spec_duplicate_run_result_is_valid_occurrence():\n    arr = [3, 4, 5, 5, 5, 5, 6]\n    result = find_in_sorted(arr, 5)\n    assert 2 <= result <= 5\n    assert arr[result] == 5\n\n\n@pytest.mark.parametrize(\n    \"arr, x\",\n    [\n        ([5, 5], 5),\n        ([5, 5, 5], 5),\n        ([1, 2, 2, 2, 3], 2),\n        ([1, 1, 2, 3, 3], 1),\n        ([1, 1, 2, 3, 3], 3),\n        ([1, 2, 3, 3, 3, 3, 3, 3, 4], 3),\n        ([-2, -2, -2, 0], -2),\n        ([0, 1, 1, 1, 1, 1, 1, 1], 1),\n    ],\n)\ndef test_duplicate_values_return_valid_occurrence(arr, x):\n    assert_valid_result(arr, x, find_in_sorted(arr, x))\n\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 4, 7, 8, 9, 16, 33])\ndef test_all_equal_elements_return_index_in_range(n):\n    arr = [4] * n\n    result = find_in_sorted(arr, 4)\n    assert 0 <= result < n\n    assert arr[result] == 4\n\n\ndef test_duplicates_with_value_missing_returns_minus_one():\n    assert find_in_sorted([1, 2, 2, 2, 3], 4) == -1\n    assert find_in_sorted([1, 2, 2, 2, 3], 0) == -1\n\n\n# --- Negative numbers and zero -------------------------------------------\n\ndef test_negative_and_zero_values():\n    arr = [-100, -50, -1, 0, 1, 50, 100]\n    assert find_in_sorted(arr, -100) == 0\n    assert find_in_sorted(arr, -1) == 2\n    assert find_in_sorted(arr, 0) == 3\n    assert find_in_sorted(arr, 100) == 6\n    assert find_in_sorted(arr, -2) == -1\n    assert find_in_sorted(arr, 2) == -1\n\n\n# --- Return type ---------------------------------------------------------\n\n@pytest.mark.parametrize(\"arr, x\", [([1, 2, 3], 2), ([1, 2, 3], 9), ([], 1)])\ndef test_return_type_is_int_not_bool(arr, x):\n    result = find_in_sorted(arr, x)\n    assert type(result) is int\n\n\n# --- Input is not mutated ------------------------------------------------\n\ndef test_input_list_is_not_mutated():\n    arr = [1, 3, 3, 5, 7, 9]\n    original = list(arr)\n    find_in_sorted(arr, 3)\n    find_in_sorted(arr, 4)\n    assert arr == original\n\n\n# --- Error conditions ----------------------------------------------------\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        find_in_sorted(None, 1)\n\n\n# --- Larger inputs -------------------------------------------------------\n\ndef test_large_list_unique_values():\n    n = 100_000\n    arr = list(range(0, 2 * n, 2))\n    for i in (0, 1, 2, n // 2, n - 2, n - 1):\n        assert find_in_sorted(arr, arr[i]) == i\n    assert find_in_sorted(arr, 1) == -1\n    assert find_in_sorted(arr, -1) == -1\n    assert find_in_sorted(arr, 2 * n) == -1\n\n\n# --- Randomized cross-check against a bisect oracle (fixed seed) ---------\n\ndef test_random_sorted_lists_match_reference():\n    rng = random.Random(20240601)\n    for _ in range(300):\n        size = rng.randint(0, 40)\n        arr = sorted(rng.randint(-20, 20) for _ in range(size))\n        x = rng.randint(-25, 25)\n        assert_valid_result(arr, x, find_in_sorted(arr, x))\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1280,
+    "output_tokens": 4634,
+    "cost_usd": 0.0024080700000000004,
+    "duration_seconds": 23.438000000000102,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_returns_3",
+      "test_empty_list_always_returns_minus_one",
+      "test_single_element_found_returns_zero",
+      "test_single_element_missing_returns_minus_one",
+      "test_single_element_negative_found",
+      "test_first_and_last_elements_found",
+      "test_values_just_outside_range_are_missing",
+      "test_missing_value_between_elements_returns_minus_one",
+      "test_value_below_minimum_returns_minus_one",
+      "test_value_above_maximum_returns_minus_one",
+      "test_unique_values_return_exact_index",
+      "test_exhaustive_present_and_absent_for_small_sizes",
+      "test_spec_duplicate_run_result_is_valid_occurrence",
+      "test_duplicate_values_return_valid_occurrence",
+      "test_all_equal_elements_return_index_in_range",
+      "test_duplicates_with_value_missing_returns_minus_one",
+      "test_negative_and_zero_values",
+      "test_return_type_is_int_not_bool",
+      "test_input_list_is_not_mutated",
+      "test_none_input_raises_type_error",
+      "test_large_list_unique_values",
+      "test_random_sorted_lists_match_reference"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_returns_3",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[1000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[-1000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_found_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_negative_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr0-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr2-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr3-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr4-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr5-150]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr6--7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_value_below_minimum_returns_minus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_value_above_maximum_returns_minus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr3-4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr4-5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr5-11-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr6--4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr7-0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_duplicate_run_result_is_valid_occurrence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr0-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr6--2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr7-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_with_value_missing_returns_minus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_and_zero_values",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr1-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_list_unique_values",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sorted_lists_match_reference",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.4530000000004293,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 79%]\n...................                                                      [100%]\n91 passed in 0.43s\n"
+  },
+  "coverage": {
+    "num_statements": 11,
+    "covered_lines": 11,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_returns_3",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[1000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_always_returns_minus_one[-1000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_found_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:46: in test_single_element_missing_returns_minus_one\n    assert find_in_sorted([7], x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_missing_returns_minus_one[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_negative_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_and_last_elements_found[arr4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr0]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_values_just_outside_range_are_missing\n    assert find_in_sorted(arr, arr[-1] + 1) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr1]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_values_just_outside_range_are_missing\n    assert find_in_sorted(arr, arr[-1] + 1) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr2]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_values_just_outside_range_are_missing\n    assert find_in_sorted(arr, arr[-1] + 1) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_values_just_outside_range_are_missing[arr3]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_values_just_outside_range_are_missing\n    assert find_in_sorted(arr, arr[-1] + 1) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr0-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr2-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr3-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr4-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr5-150]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr6--7]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_value_between_elements_returns_minus_one[arr7-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_missing_value_between_elements_returns_minus_one\n    assert find_in_sorted(arr, x) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_value_below_minimum_returns_minus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_value_above_maximum_returns_minus_one",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_value_above_maximum_returns_minus_one\n    assert find_in_sorted([2, 4, 6], 7) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr3-4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr4-5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr5-11-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr6--4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_exact_index[arr7-0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[18]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[19]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[21]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[22]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[23]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[24]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[25]",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_exhaustive_present_and_absent_for_small_sizes\n    assert find_in_sorted(arr, v) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_duplicate_run_result_is_valid_occurrence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr0-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr6--2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_return_valid_occurrence[arr7-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_return_index_in_range[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_with_value_missing_returns_minus_one",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_duplicates_with_value_missing_returns_minus_one\n    assert find_in_sorted([1, 2, 2, 2, 3], 4) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_and_zero_values",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_negative_and_zero_values\n    assert find_in_sorted(arr, -2) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr1-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:199: in test_return_type_is_int_not_bool\n    result = find_in_sorted(arr, x)\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_not_bool[arr2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "failed",
+        "message": "test_generated.py:209: in test_input_list_is_not_mutated\n    find_in_sorted(arr, 4)\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_list_unique_values",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_large_list_unique_values\n    assert find_in_sorted(arr, 1) == -1\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sorted_lists_match_reference",
+        "outcome": "failed",
+        "message": "test_generated.py:240: in test_random_sorted_lists_match_reference\n    assert_valid_result(arr, x, find_in_sorted(arr, x))\nfind_in_sorted.py:13: in find_in_sorted\n    return binsearch(0, len(arr))\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:7: in binsearch\n    return binsearch(start, mid)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nfind_in_sorted.py:9: in binsearch\n    return binsearch(mid, end)\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.342999999999847,
+    "sandbox_error": null,
+    "log_tail": "ements_returns_minus_one[arr3-4]\nFAILED test_generated.py::test_missing_value_between_elements_returns_minus_one[arr4-10]\nFAILED test_generated.py::test_missing_value_between_elements_returns_minus_one[arr5-150]\nFAILED test_generated.py::test_missing_value_between_elements_returns_minus_one[arr6--7]\nFAILED test_generated.py::test_missing_value_between_elements_returns_minus_one[arr7-3]\nFAILED test_generated.py::test_value_above_maximum_returns_minus_one - Recurs...\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[1]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[2]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[3]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[4]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[5]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[6]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[7]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[8]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[9]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[10]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[11]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[12]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[13]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[14]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[15]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[16]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[17]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[18]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[19]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[20]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[21]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[22]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[23]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[24]\nFAILED test_generated.py::test_exhaustive_present_and_absent_for_small_sizes[25]\nFAILED test_generated.py::test_duplicates_with_value_missing_returns_minus_one\nFAILED test_generated.py::test_negative_and_zero_values - RecursionError: max...\nFAILED test_generated.py::test_return_type_is_int_not_bool[arr1-9] - Recursio...\nFAILED test_generated.py::test_input_list_is_not_mutated - RecursionError: ma...\nFAILED test_generated.py::test_large_list_unique_values - RecursionError: max...\nFAILED test_generated.py::test_random_sorted_lists_match_reference - Recursio...\n45 failed, 46 passed in 1.59s\n"
+  }
+}

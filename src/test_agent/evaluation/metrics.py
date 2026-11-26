@@ -7,7 +7,9 @@ Definitions:
     * valid test: collected by pytest and passes on the correct version.
     * validity: valid tests / collected tests (0 if nothing was collected).
     * coverage: line and branch coverage of the correct version by the
-      valid tests only (0 if there are none).
+      valid tests only (0 if there are none). ``None`` when there are valid
+      tests but the sandbox returned no coverage data, so the suite is
+      unmeasured for coverage rather than counted as 0%.
     * detected: at least one valid test does not pass on the buggy version
       (fails, errors, times out, or crashes). ``None`` if the buggy run hit an
       infrastructure error, so it is neither a detection nor a miss.
@@ -32,8 +34,8 @@ class SuiteMetrics:
     valid_tests: int
     validity: float
     collection_error: bool
-    line_coverage: float
-    branch_coverage: float
+    line_coverage: float | None
+    branch_coverage: float | None
     detected: bool | None
     tests_failing_on_buggy: int
     outcome_counts: dict[str, int]
@@ -70,13 +72,22 @@ def compute_metrics(
         failing = sum(1 for nodeid in valid if on_buggy.get(nodeid) != "passed")
         detected = failing > 0
 
+    line: float | None
+    branch: float | None
+    if not valid:
+        line = branch = 0.0
+    elif cov is None:
+        line = branch = None  # coverage was not measured
+    else:
+        line, branch = cov.line_rate, cov.branch_rate
+
     return SuiteMetrics(
         total_tests=total,
         valid_tests=len(valid),
         validity=len(valid) / total if total else 0.0,
         collection_error=bool(correct.collection_errors) or total == 0,
-        line_coverage=cov.line_rate if (cov and valid) else 0.0,
-        branch_coverage=cov.branch_rate if (cov and valid) else 0.0,
+        line_coverage=line,
+        branch_coverage=branch,
         detected=detected,
         tests_failing_on_buggy=failing,
         outcome_counts=dict(Counter(o.outcome for o in correct.outcomes)),
@@ -147,7 +158,9 @@ def summarize(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     """Mean of each metric per group (``detected`` becomes the detection rate).
 
     Rows whose ``detected`` is missing (infrastructure errors) are excluded
-    from the detection rate only, and counted in ``n_unmeasured``.
+    from the detection rate only, and counted in ``n_unmeasured``. Rows whose
+    coverage is missing are excluded from the coverage means only, and counted
+    in ``n_coverage_unmeasured``.
     """
     data = df.copy()
     data["detected"] = data["detected"].astype("float")
@@ -157,4 +170,8 @@ def summarize(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     out = grouped[columns].mean()
     out["n_suites"] = grouped.size()
     out["n_unmeasured"] = grouped["detected"].apply(lambda s: int(s.isna().sum()))
+    if "line_coverage" in data:
+        out["n_coverage_unmeasured"] = grouped["line_coverage"].apply(
+            lambda s: int(s.isna().sum())
+        )
     return out.rename(columns={"detected": "detection_rate"}).reset_index()

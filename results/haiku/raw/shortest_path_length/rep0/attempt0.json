@@ -1,0 +1,416 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_length`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_length import shortest_path_length, get, insert_or_update`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nShortest Path\n\ndijkstra\n\nImplements Dijkstra's algorithm for finding a shortest path between two nodes in a directed graph.\n\nInput:\n   length_by_edge: A dict with every directed graph edge's length keyed by its corresponding ordered pair of nodes\n   startnode: A node\n   goalnode: A node\n\nPrecondition:\n    all(length > 0 for length in length_by_edge.values())\n\nOutput:\n    The length of the shortest path from startnode to goalnode in the input graph\n\n## Source of `shortest_path_length.py` (line numbers for reference)\n   1 | from heapq import *\n   2 | \n   3 | def shortest_path_length(length_by_edge, startnode, goalnode):\n   4 |     unvisited_nodes = [] # FibHeap containing (node, distance) pairs\n   5 |     heappush(unvisited_nodes, (0, startnode))\n   6 |     visited_nodes = set()\n   7 | \n   8 |     while len(unvisited_nodes) > 0:\n   9 |         distance, node = heappop(unvisited_nodes)\n  10 |         if node is goalnode:\n  11 |             return distance\n  12 | \n  13 |         visited_nodes.add(node)\n  14 | \n  15 |         for nextnode in node.successors:\n  16 |             if nextnode in visited_nodes:\n  17 |                 continue\n  18 | \n  19 |             insert_or_update(unvisited_nodes,\n  20 |                 (min(\n  21 |                     get(unvisited_nodes, nextnode) or float('inf'),\n  22 |                     distance + length_by_edge[node, nextnode]\n  23 |                 ),\n  24 |                 nextnode)\n  25 |             )\n  26 | \n  27 |     return float('inf')\n  28 | \n  29 | \n  30 | def get(node_heap, wanted_node):\n  31 |     for dist, node in node_heap:\n  32 |         if node == wanted_node:\n  33 |             return dist\n  34 |     return 0\n  35 | \n  36 | def insert_or_update(node_heap, dist_node):\n  37 |     dist, node = dist_node\n  38 |     for i, tpl in enumerate(node_heap):\n  39 |         a, b = tpl\n  40 |         if b == node:\n  41 |             node_heap[i] = dist_node #heapq retains sorted property\n  42 |             return None\n  43 | \n  44 |     heappush(node_heap, dist_node)\n  45 |     return None\n  46 |\n\n## Static analysis\n- def shortest_path_length(length_by_edge, startnode, goalnode) (lines 3-27): 3 branch point(s); 2 loop(s)\n- def get(node_heap, wanted_node) (lines 30-34): 1 branch point(s); 1 loop(s)\n- def insert_or_update(node_heap, dist_node) (lines 36-45): 1 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport heapq\nimport math\n\nimport pytest\n\nfrom node import Node\nfrom shortest_path_length import shortest_path_length, get, insert_or_update\n\n\n# Notes on test design:\n# - Node defines no ordering, so heap entries with equal distances would make\n#   heapq compare Node objects and raise TypeError. Every graph below is built so\n#   that tentative distances in the heap are distinct.\n# - Node's default list arguments are shared between instances, so every node is\n#   constructed with its own explicit `successors` list.\n\n\ndef make_graph(names, edges):\n    \"\"\"Build Node objects and a length_by_edge dict from (tail, head, length) triples.\n\n    Successors are appended in the order the edges are listed.\n    \"\"\"\n    nodes = {name: Node(name, successors=[]) for name in names}\n    length_by_edge = {}\n    for tail, head, length in edges:\n        u, v = nodes[tail], nodes[head]\n        u.successors.append(v)\n        length_by_edge[(u, v)] = length\n    return nodes, length_by_edge\n\n\n# ---------------------------------------------------------------------------\n# get\n# ---------------------------------------------------------------------------\n\ndef test_get_empty_heap_returns_zero():\n    assert get([], \"a\") == 0\n\n\ndef test_get_returns_distance_of_matching_entry():\n    assert get([(4, \"a\"), (7, \"b\")], \"b\") == 7\n\n\ndef test_get_missing_node_returns_zero_not_inf():\n    assert get([(4, \"a\")], \"z\") == 0\n\n\ndef test_get_returns_first_matching_entry():\n    assert get([(3, \"a\"), (9, \"a\")], \"a\") == 3\n\n\n# ---------------------------------------------------------------------------\n# insert_or_update\n# ---------------------------------------------------------------------------\n\ndef test_insert_into_empty_heap_appends_entry():\n    heap = []\n    assert insert_or_update(heap, (4, \"a\")) is None\n    assert heap == [(4, \"a\")]\n\n\ndef test_insert_new_entries_keeps_minimum_at_root():\n    heap = []\n    for item in [(5, \"a\"), (2, \"b\"), (9, \"c\")]:\n        insert_or_update(heap, item)\n    assert len(heap) == 3\n    assert heap[0] == (2, \"b\")\n\n\ndef test_insert_new_entries_pop_in_ascending_distance_order():\n    heap = []\n    for item in [(5, \"a\"), (2, \"b\"), (9, \"c\")]:\n        insert_or_update(heap, item)\n    popped = [heapq.heappop(heap) for _ in range(3)]\n    assert popped == [(2, \"b\"), (5, \"a\"), (9, \"c\")]\n\n\ndef test_update_existing_node_replaces_entry_without_duplicating():\n    heap = [(2, \"b\"), (5, \"a\"), (9, \"c\")]\n    assert insert_or_update(heap, (1, \"c\")) is None\n    assert len(heap) == 3\n    assert sorted(heap) == [(1, \"c\"), (2, \"b\"), (5, \"a\")]\n    assert get(heap, \"c\") == 1\n\n\ndef test_update_existing_node_does_not_add_new_entry_for_same_node():\n    heap = [(3, \"x\")]\n    insert_or_update(heap, (1, \"x\"))\n    insert_or_update(heap, (2, \"x\"))\n    assert [n for _, n in heap].count(\"x\") == 1\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: basic cases\n# ---------------------------------------------------------------------------\n\ndef test_start_equals_goal_returns_zero():\n    nodes, lengths = make_graph([\"A\"], [])\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"A\"]) == 0\n\n\ndef test_single_edge_returns_edge_length():\n    nodes, lengths = make_graph([\"A\", \"B\"], [(\"A\", \"B\", 5)])\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"B\"]) == 5\n\n\ndef test_result_is_integer_type_for_integer_weights():\n    nodes, lengths = make_graph([\"A\", \"B\", \"C\"], [(\"A\", \"B\", 4), (\"B\", \"C\", 5)])\n    result = shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"])\n    assert result == 9\n    assert type(result) is int\n\n\n@pytest.mark.parametrize(\n    \"n_edges, weight, expected\",\n    [\n        (1, 1, 1),\n        (3, 2, 6),\n        (10, 7, 70),\n        (300, 1, 300),\n    ],\n)\ndef test_chain_sums_all_edge_lengths(n_edges, weight, expected):\n    names = [f\"n{i}\" for i in range(n_edges + 1)]\n    edges = [(f\"n{i}\", f\"n{i + 1}\", weight) for i in range(n_edges)]\n    nodes, lengths = make_graph(names, edges)\n    result = shortest_path_length(lengths, nodes[\"n0\"], nodes[f\"n{n_edges}\"])\n    assert result == expected\n\n\ndef test_float_weights_give_exact_sum():\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\"], [(\"A\", \"B\", 0.5), (\"B\", \"C\", 0.25)]\n    )\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 0.75\n\n\ndef test_very_large_integer_weights_are_exact():\n    big = 10**18\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\"], [(\"A\", \"B\", big), (\"B\", \"C\", big)]\n    )\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 2 * big\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: choosing the shortest route\n# ---------------------------------------------------------------------------\n\ndef test_diamond_prefers_later_discovered_shorter_route():\n    # Shortest A->D is A->B->C->D = 1 + 2 + 1 = 4.\n    # Alternatives: A->B->D = 8, A->C->D = 5.\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\", \"D\"],\n        [\n            (\"A\", \"B\", 1),\n            (\"A\", \"C\", 4),\n            (\"B\", \"C\", 2),\n            (\"C\", \"D\", 1),\n            (\"B\", \"D\", 7),\n        ],\n    )\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"D\"]) == 4\n\n\n@pytest.mark.parametrize(\n    \"goal, expected\",\n    [\n        (\"R\", 0),\n        (\"Y\", 3),\n        (\"X\", 10),\n        (\"Z\", 11),\n        (\"W\", 23),\n    ],\n)\ndef test_out_tree_returns_distance_to_each_node(goal, expected):\n    # Out-tree: R->X(10), R->Y(3), X->Z(1), Y->W(20).\n    nodes, lengths = make_graph(\n        [\"R\", \"X\", \"Y\", \"Z\", \"W\"],\n        [(\"R\", \"X\", 10), (\"R\", \"Y\", 3), (\"X\", \"Z\", 1), (\"Y\", \"W\", 20)],\n    )\n    assert shortest_path_length(lengths, nodes[\"R\"], nodes[goal]) == expected\n\n\ndef test_cycle_does_not_prevent_finding_goal():\n    # A->B(1), B->A(1), B->C(1): shortest A->C is 2.\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\"],\n        [(\"A\", \"B\", 1), (\"B\", \"A\", 1), (\"B\", \"C\", 1)],\n    )\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 2\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: unreachable goals and directionality\n# ---------------------------------------------------------------------------\n\ndef test_unreachable_goal_returns_infinity():\n    nodes, lengths = make_graph([\"A\", \"B\", \"C\"], [(\"A\", \"B\", 3)])\n    result = shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"])\n    assert result == float(\"inf\")\n    assert math.isinf(result)\n\n\ndef test_start_without_successors_returns_infinity_for_other_goal():\n    nodes, lengths = make_graph([\"A\", \"B\"], [])\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"B\"]) == float(\"inf\")\n\n\ndef test_edges_are_directed_reverse_direction_is_unreachable():\n    nodes, lengths = make_graph([\"A\", \"B\"], [(\"A\", \"B\", 3)])\n    assert shortest_path_length(lengths, nodes[\"B\"], nodes[\"A\"]) == float(\"inf\")\n\n\ndef test_goal_matched_by_identity_not_by_value():\n    nodes, lengths = make_graph([\"A\", \"B\"], [(\"A\", \"B\", 3)])\n    impostor = Node(\"B\", successors=[])\n    assert shortest_path_length(lengths, nodes[\"A\"], impostor) == float(\"inf\")\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: error conditions and side effects\n# ---------------------------------------------------------------------------\n\ndef test_missing_edge_length_raises_key_error():\n    nodes, _ = make_graph([\"A\", \"B\"], [(\"A\", \"B\", 1)])\n    with pytest.raises(KeyError):\n        shortest_path_length({}, nodes[\"A\"], nodes[\"B\"])\n\n\ndef test_none_start_node_raises_attribute_error():\n    goal = Node(\"G\", successors=[])\n    with pytest.raises(AttributeError):\n        shortest_path_length({}, None, goal)\n\n\ndef test_does_not_mutate_length_by_edge():\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\"], [(\"A\", \"B\", 2), (\"B\", \"C\", 3), (\"A\", \"C\", 9)]\n    )\n    snapshot = dict(lengths)\n    shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"])\n    assert lengths == snapshot\n\n\ndef test_does_not_mutate_graph_successor_lists():\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\"], [(\"A\", \"B\", 2), (\"B\", \"C\", 3)]\n    )\n    before = {name: [s.value for s in n.successors] for name, n in nodes.items()}\n    shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"])\n    after = {name: [s.value for s in n.successors] for name, n in nodes.items()}\n    assert after == before\n\n\ndef test_repeated_calls_return_same_result():\n    nodes, lengths = make_graph(\n        [\"A\", \"B\", \"C\", \"D\"],\n        [(\"A\", \"B\", 1), (\"A\", \"C\", 4), (\"B\", \"C\", 2), (\"C\", \"D\", 1), (\"B\", \"D\", 7)],\n    )\n    first = shortest_path_length(lengths, nodes[\"A\"], nodes[\"D\"])\n    second = shortest_path_length(lengths, nodes[\"A\"], nodes[\"D\"])\n    assert first == second == 4\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 2138,
+    "output_tokens": 14258,
+    "cost_usd": 0.00722865,
+    "duration_seconds": 64.1869999999999,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_get_empty_heap_returns_zero",
+      "test_get_returns_distance_of_matching_entry",
+      "test_get_missing_node_returns_zero_not_inf",
+      "test_get_returns_first_matching_entry",
+      "test_insert_into_empty_heap_appends_entry",
+      "test_insert_new_entries_keeps_minimum_at_root",
+      "test_insert_new_entries_pop_in_ascending_distance_order",
+      "test_update_existing_node_replaces_entry_without_duplicating",
+      "test_update_existing_node_does_not_add_new_entry_for_same_node",
+      "test_start_equals_goal_returns_zero",
+      "test_single_edge_returns_edge_length",
+      "test_result_is_integer_type_for_integer_weights",
+      "test_chain_sums_all_edge_lengths",
+      "test_float_weights_give_exact_sum",
+      "test_very_large_integer_weights_are_exact",
+      "test_diamond_prefers_later_discovered_shorter_route",
+      "test_out_tree_returns_distance_to_each_node",
+      "test_cycle_does_not_prevent_finding_goal",
+      "test_unreachable_goal_returns_infinity",
+      "test_start_without_successors_returns_infinity_for_other_goal",
+      "test_edges_are_directed_reverse_direction_is_unreachable",
+      "test_goal_matched_by_identity_not_by_value",
+      "test_missing_edge_length_raises_key_error",
+      "test_none_start_node_raises_attribute_error",
+      "test_does_not_mutate_length_by_edge",
+      "test_does_not_mutate_graph_successor_lists",
+      "test_repeated_calls_return_same_result"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_get_empty_heap_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_distance_of_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_missing_node_returns_zero_not_inf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_first_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap_appends_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_entries_keeps_minimum_at_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_entries_pop_in_ascending_distance_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_replaces_entry_without_duplicating",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_does_not_add_new_entry_for_same_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_returns_edge_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_integer_type_for_integer_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[1-1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[3-2-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[10-7-70]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[300-1-300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_give_exact_sum",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_large_integer_weights_are_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_prefers_later_discovered_shorter_route",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[R-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[Y-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[X-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[Z-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[W-23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_does_not_prevent_finding_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_returns_infinity_for_other_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_reverse_direction_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_matched_by_identity_not_by_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_edge_length_raises_key_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_node_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_length_by_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_graph_successor_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_return_same_result",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 5.0,
+    "sandbox_error": null,
+    "log_tail": "..................................                                       [100%]\n34 passed in 0.35s\n"
+  },
+  "coverage": {
+    "num_statements": 30,
+    "covered_lines": 30,
+    "num_branches": 16,
+    "covered_branches": 16,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_get_empty_heap_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_distance_of_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_missing_node_returns_zero_not_inf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_first_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap_appends_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_entries_keeps_minimum_at_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_entries_pop_in_ascending_distance_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_replaces_entry_without_duplicating",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_does_not_add_new_entry_for_same_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_returns_edge_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_integer_type_for_integer_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_result_is_integer_type_for_integer_weights\n    assert result == 9\nE   assert 5 == 9"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[1-1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[3-2-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_chain_sums_all_edge_lengths\n    assert result == expected\nE   assert 2 == 6"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[10-7-70]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_chain_sums_all_edge_lengths\n    assert result == expected\nE   assert 7 == 70"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_sums_all_edge_lengths[300-1-300]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_chain_sums_all_edge_lengths\n    assert result == expected\nE   assert 1 == 300"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_give_exact_sum",
+        "outcome": "failed",
+        "message": "test_generated.py:135: in test_float_weights_give_exact_sum\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 0.75\nE   assert 0.25 == 0.75\nE    +  where 0.25 = shortest_path_length({(<node.Node object at 0x7df64c85d160>, <node.Node object at 0x7df64c85d040>): 0.5, (<node.Node object at 0x7df64c85d040>, <node.Node object at 0x7df64c85d2e0>): 0.25}, <node.Node object at 0x7df64c85d160>, <node.Node object at 0x7df64c85d2e0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_large_integer_weights_are_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:143: in test_very_large_integer_weights_are_exact\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 2 * big\nE   assert 1000000000000000000 == (2 * 1000000000000000000)\nE    +  where 1000000000000000000 = shortest_path_length({(<node.Node object at 0x7df64c85da30>, <node.Node object at 0x7df64c85da60>): 1000000000000000000, (<node.Node object at 0x7df64c85da60>, <node.Node object at 0x7df64c85da90>): 1000000000000000000}, <node.Node object at 0x7df64c85da30>, <node.Node object at 0x7df64c85da90>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_prefers_later_discovered_shorter_route",
+        "outcome": "failed",
+        "message": "test_generated.py:163: in test_diamond_prefers_later_discovered_shorter_route\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"D\"]) == 4\nE   assert 7 == 4\nE    +  where 7 = shortest_path_length({(<node.Node object at 0x7df64c85e390>, <node.Node object at 0x7df64c85e3c0>): 1, (<node.Node object at 0x7df64c85e390...de object at 0x7df64c85e3f0>): 2, (<node.Node object at 0x7df64c85e3f0>, <node.Node object at 0x7df64c85e420>): 1, ...}, <node.Node object at 0x7df64c85e390>, <node.Node object at 0x7df64c85e420>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[R-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[Y-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[X-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[Z-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:182: in test_out_tree_returns_distance_to_each_node\n    assert shortest_path_length(lengths, nodes[\"R\"], nodes[goal]) == expected\nE   assert 1 == 11\nE    +  where 1 = shortest_path_length({(<node.Node object at 0x7df64c85ec30>, <node.Node object at 0x7df64c85ed80>): 10, (<node.Node object at 0x7df64c85ec3...e.Node object at 0x7df64c85ec90>): 1, (<node.Node object at 0x7df64c85ecc0>, <node.Node object at 0x7df64c85eea0>): 20}, <node.Node object at 0x7df64c85ec30>, <node.Node object at 0x7df64c85ec90>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_out_tree_returns_distance_to_each_node[W-23]",
+        "outcome": "failed",
+        "message": "test_generated.py:182: in test_out_tree_returns_distance_to_each_node\n    assert shortest_path_length(lengths, nodes[\"R\"], nodes[goal]) == expected\nE   assert 20 == 23\nE    +  where 20 = shortest_path_length({(<node.Node object at 0x7df64c808d40>, <node.Node object at 0x7df64c808cb0>): 10, (<node.Node object at 0x7df64c808d4...e.Node object at 0x7df64c808c50>): 1, (<node.Node object at 0x7df64c808c80>, <node.Node object at 0x7df64c808c20>): 20}, <node.Node object at 0x7df64c808d40>, <node.Node object at 0x7df64c808c20>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_does_not_prevent_finding_goal",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_cycle_does_not_prevent_finding_goal\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 2\nE   assert 1 == 2\nE    +  where 1 = shortest_path_length({(<node.Node object at 0x7df64c808110>, <node.Node object at 0x7df64c8082f0>): 1, (<node.Node object at 0x7df64c8082f0...de.Node object at 0x7df64c808110>): 1, (<node.Node object at 0x7df64c8082f0>, <node.Node object at 0x7df64c808290>): 1}, <node.Node object at 0x7df64c808110>, <node.Node object at 0x7df64c808290>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_returns_infinity_for_other_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_reverse_direction_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_matched_by_identity_not_by_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_edge_length_raises_key_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_node_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_length_by_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_graph_successor_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_return_same_result",
+        "outcome": "failed",
+        "message": "test_generated.py:263: in test_repeated_calls_return_same_result\n    assert first == second == 4\nE   assert 7 == 4"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 6.282000000000153,
+    "sandbox_error": null,
+    "log_tail": "c85e420>)\n______________ test_out_tree_returns_distance_to_each_node[Z-11] _______________\ntest_generated.py:182: in test_out_tree_returns_distance_to_each_node\n    assert shortest_path_length(lengths, nodes[\"R\"], nodes[goal]) == expected\nE   assert 1 == 11\nE    +  where 1 = shortest_path_length({(<node.Node object at 0x7df64c85ec30>, <node.Node object at 0x7df64c85ed80>): 10, (<node.Node object at 0x7df64c85ec3...e.Node object at 0x7df64c85ec90>): 1, (<node.Node object at 0x7df64c85ecc0>, <node.Node object at 0x7df64c85eea0>): 20}, <node.Node object at 0x7df64c85ec30>, <node.Node object at 0x7df64c85ec90>)\n______________ test_out_tree_returns_distance_to_each_node[W-23] _______________\ntest_generated.py:182: in test_out_tree_returns_distance_to_each_node\n    assert shortest_path_length(lengths, nodes[\"R\"], nodes[goal]) == expected\nE   assert 20 == 23\nE    +  where 20 = shortest_path_length({(<node.Node object at 0x7df64c808d40>, <node.Node object at 0x7df64c808cb0>): 10, (<node.Node object at 0x7df64c808d4...e.Node object at 0x7df64c808c50>): 1, (<node.Node object at 0x7df64c808c80>, <node.Node object at 0x7df64c808c20>): 20}, <node.Node object at 0x7df64c808d40>, <node.Node object at 0x7df64c808c20>)\n___________________ test_cycle_does_not_prevent_finding_goal ___________________\ntest_generated.py:191: in test_cycle_does_not_prevent_finding_goal\n    assert shortest_path_length(lengths, nodes[\"A\"], nodes[\"C\"]) == 2\nE   assert 1 == 2\nE    +  where 1 = shortest_path_length({(<node.Node object at 0x7df64c808110>, <node.Node object at 0x7df64c8082f0>): 1, (<node.Node object at 0x7df64c8082f0...de.Node object at 0x7df64c808110>): 1, (<node.Node object at 0x7df64c8082f0>, <node.Node object at 0x7df64c808290>): 1}, <node.Node object at 0x7df64c808110>, <node.Node object at 0x7df64c808290>)\n____________________ test_repeated_calls_return_same_result ____________________\ntest_generated.py:263: in test_repeated_calls_return_same_result\n    assert first == second == 4\nE   assert 7 == 4\n=========================== short test summary info ============================\nFAILED test_generated.py::test_result_is_integer_type_for_integer_weights - a...\nFAILED test_generated.py::test_chain_sums_all_edge_lengths[3-2-6] - assert 2 ...\nFAILED test_generated.py::test_chain_sums_all_edge_lengths[10-7-70] - assert ...\nFAILED test_generated.py::test_chain_sums_all_edge_lengths[300-1-300] - asser...\nFAILED test_generated.py::test_float_weights_give_exact_sum - assert 0.25 == ...\nFAILED test_generated.py::test_very_large_integer_weights_are_exact - assert ...\nFAILED test_generated.py::test_diamond_prefers_later_discovered_shorter_route\nFAILED test_generated.py::test_out_tree_returns_distance_to_each_node[Z-11]\nFAILED test_generated.py::test_out_tree_returns_distance_to_each_node[W-23]\nFAILED test_generated.py::test_cycle_does_not_prevent_finding_goal - assert 1...\nFAILED test_generated.py::test_repeated_calls_return_same_result - assert 7 == 4\n11 failed, 23 passed in 0.84s\n"
+  }
+}

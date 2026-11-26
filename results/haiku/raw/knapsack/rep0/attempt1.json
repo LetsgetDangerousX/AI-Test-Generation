@@ -1,0 +1,792 @@
+{
+  "prompt": "Write a pytest test file for the Python module `knapsack`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from knapsack import knapsack`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nKnapsack\nknapsack\n\nYou have a knapsack that can hold a maximum weight. You are given a selection of items, each with a weight and a value. You may\nchoose to take or leave each item, but you must choose items whose total weight does not exceed the capacity of your knapsack.\n\nInput:\n    capacity: Max weight the knapsack can hold, an int\n    items: The items to choose from, a list of (weight, value) pairs\n\nOutput:\n    The maximum total value of any combination of items that the knapsack can hold\n\nExample:\n    >>> knapsack(100, [(60, 10), (50, 8), (20, 4), (20, 4), (8, 3), (3, 2)])\n    19\n\n## Source of `knapsack.py` (line numbers for reference)\n   1 | \n   2 | def knapsack(capacity, items):\n   3 |     from collections import defaultdict\n   4 |     memo = defaultdict(int)\n   5 | \n   6 |     for i in range(1, len(items) + 1):\n   7 |         weight, value = items[i - 1]\n   8 | \n   9 |         for j in range(1, capacity + 1):\n  10 |             memo[i, j] = memo[i - 1, j]\n  11 | \n  12 |             if weight <= j:\n  13 |                 memo[i, j] = max(\n  14 |                     memo[i, j],\n  15 |                     value + memo[i - 1, j - weight]\n  16 |                 )\n  17 | \n  18 |     return memo[len(items), capacity]\n  19 |\n\n## Static analysis\n- def knapsack(capacity, items) (lines 2-18): 1 branch point(s); 2 loop(s)\n\n## Your previous test file\n```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom knapsack import knapsack\n\n\ndef brute_force(capacity, items):\n    \"\"\"Reference solution: try every subset of items.\"\"\"\n    best = 0\n    n = len(items)\n    for mask in range(1 << n):\n        total_w = 0\n        total_v = 0\n        for i in range(n):\n            if mask & (1 << i):\n                total_w += items[i][0]\n                total_v += items[i][1]\n        if total_w <= capacity and total_v > best:\n            best = total_v\n    return best\n\n\n# ---------- Spec example and known answers ----------\n\ndef test_spec_example():\n    assert knapsack(100, [(60, 10), (50, 8), (20, 4), (20, 4), (8, 3), (3, 2)]) == 19\n\n\n@pytest.mark.parametrize(\n    \"capacity, items, expected\",\n    [\n        (50, [(10, 60), (20, 100), (30, 120)], 220),\n        (10, [(5, 10), (4, 40), (6, 30), (3, 50)], 90),\n        (9, [(3, 4)], 4),  # 0/1 only: item cannot be taken three times\n        (10, [(6, 30), (5, 16), (5, 16), (5, 16)], 32),  # greedy-by-ratio trap\n        (5, [(2, 3), (2, 3), (2, 3)], 6),  # duplicate items\n        (7, [(1, 1), (3, 4), (4, 5), (5, 7)], 9),\n    ],\n)\ndef test_known_answers(capacity, items, expected):\n    assert knapsack(capacity, items) == expected\n\n\n# ---------- Capacity boundaries ----------\n\n@pytest.mark.parametrize(\n    \"items\",\n    [\n        [],\n        [(1, 5)],\n        [(3, 10), (4, 20)],\n    ],\n)\ndef test_zero_capacity_returns_zero(items):\n    assert knapsack(0, items) == 0\n\n\n@pytest.mark.parametrize(\"capacity\", [0, 1, 5, 100])\ndef test_empty_items_returns_zero(capacity):\n    assert knapsack(capacity, []) == 0\n\n\ndef test_single_item_fits_exactly():\n    assert knapsack(5, [(5, 42)]) == 42\n\n\ndef test_single_item_fits_with_slack():\n    assert knapsack(10, [(5, 42)]) == 42\n\n\ndef test_single_item_too_heavy_by_one():\n    assert knapsack(4, [(5, 42)]) == 0\n\n\ndef test_item_heavier_than_capacity_is_skipped():\n    assert knapsack(10, [(11, 1000), (4, 7)]) == 7\n\n\ndef test_all_items_fit_takes_everything():\n    items = [(1, 2), (2, 3), (3, 4)]\n    assert knapsack(6, items) == 9\n\n\ndef test_exact_fit_combination():\n    # weights 3+4 == 7 exactly\n    assert knapsack(7, [(3, 5), (4, 6), (5, 100)]) == 11\n\n\ndef test_capacity_one_below_exact_fit():\n    # 3+4 would need 7; with 6 only one can be taken\n    assert knapsack(6, [(3, 5), (4, 6)]) == 6\n\n\n# ---------- Special item values and weights ----------\n\ndef test_zero_value_items_do_not_change_result():\n    assert knapsack(10, [(3, 0), (4, 0), (5, 9)]) == 9\n\n\ndef test_zero_weight_item_taken_with_positive_capacity():\n    assert knapsack(5, [(0, 7)]) == 7\n\n\ndef test_zero_weight_item_added_to_others():\n    assert knapsack(5, [(0, 7), (5, 10)]) == 17\n\n\ndef test_zero_value_zero_weight_item():\n    assert knapsack(5, [(0, 0)]) == 0\n\n\n# ---------- Structural properties ----------\n\ndef test_result_independent_of_item_order():\n    items = [(2, 3), (3, 4), (4, 5), (5, 6), (1, 1)]\n    expected = knapsack(7, items)\n    for perm in itertools.permutations(items):\n        assert knapsack(7, list(perm)) == expected\n\n\ndef test_result_is_nondecreasing_in_capacity():\n    items = [(4, 11), (3, 7), (6, 13), (2, 4), (5, 9)]\n    previous = -1\n    for capacity in range(0, 20):\n        current = knapsack(capacity, items)\n        assert current >= previous\n        previous = current\n\n\ndef test_adding_item_never_decreases_result():\n    base = [(3, 5), (4, 6), (2, 2)]\n    before = knapsack(8, base)\n    after = knapsack(8, base + [(1, 1)])\n    assert after >= before\n\n\ndef test_does_not_mutate_input_list():\n    items = [(3, 5), (4, 6), (2, 2)]\n    snapshot = list(items)\n    knapsack(8, items)\n    assert items == snapshot\n\n\ndef test_accepts_tuple_of_pairs():\n    items = ((3, 5), (4, 6), (2, 2))\n    assert knapsack(6, items) == 8\n\n\ndef test_larger_instance_runs_correctly():\n    # 20 items with capacity 1000: exercises the DP table at moderate size\n    items = [(w, w * 2 + 1) for w in range(1, 21)]\n    result = knapsack(1000, items)\n    total_value = sum(v for _, v in items)\n    total_weight = sum(w for w, _ in items)\n    assert total_weight <= 1000\n    assert result == total_value\n\n\n# ---------- Randomized comparison against brute force (fixed seed) ----------\n\n@pytest.mark.parametrize(\"seed\", list(range(40)))\ndef test_matches_brute_force_on_random_instances(seed):\n    rng = random.Random(seed)\n    n = rng.randint(0, 8)\n    items = [(rng.randint(1, 10), rng.randint(0, 20)) for _ in range(n)]\n    capacity = rng.randint(0, 30)\n    assert knapsack(capacity, items) == brute_force(capacity, items)\n\n\n# ---------- Error conditions ----------\n\ndef test_float_capacity_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(10.0, [(3, 4)])\n\n\ndef test_none_items_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(10, None)\n```\n\n## Execution feedback\nThe previous file was run against the implementation above, which is assumed to be correct. A test that fails or errors on it has a wrong expectation or misuses the API: fix it or remove it. Keep the tests that pass. Then add tests that exercise the uncovered lines and branches listed below.\n\nResults: 71 of 73 tests passed.\n\n- test_generated.py::test_exact_fit_combination: FAILED\ntest_generated.py:88: in test_exact_fit_combination\n    assert knapsack(7, [(3, 5), (4, 6), (5, 100)]) == 11\nE   assert 100 == 11\nE    +  where 100 = knapsack(7, [(3, 5), (4, 6), (5, 100)])\n\n- test_generated.py::test_zero_weight_item_added_to_others: FAILED\ntest_generated.py:107: in test_zero_weight_item_added_to_others\n    assert knapsack(5, [(0, 7), (5, 10)]) == 17\nE   assert 10 == 17\nE    +  where 10 = knapsack(5, [(0, 7), (5, 10)])\n\nCoverage of the passing tests: 100% of lines, 100% of branches.\n\nReturn the complete revised test file.",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom knapsack import knapsack\n\n\ndef brute_force(capacity, items):\n    \"\"\"Reference solution: try every subset of items.\"\"\"\n    best = 0\n    n = len(items)\n    for mask in range(1 << n):\n        total_w = 0\n        total_v = 0\n        for i in range(n):\n            if mask & (1 << i):\n                total_w += items[i][0]\n                total_v += items[i][1]\n        if total_w <= capacity and total_v > best:\n            best = total_v\n    return best\n\n\n# ---------- Spec example and known answers ----------\n\ndef test_spec_example():\n    assert knapsack(100, [(60, 10), (50, 8), (20, 4), (20, 4), (8, 3), (3, 2)]) == 19\n\n\n@pytest.mark.parametrize(\n    \"capacity, items, expected\",\n    [\n        (50, [(10, 60), (20, 100), (30, 120)], 220),\n        (10, [(5, 10), (4, 40), (6, 30), (3, 50)], 90),\n        (9, [(3, 4)], 4),  # 0/1 only: item cannot be taken three times\n        (10, [(6, 30), (5, 16), (5, 16), (5, 16)], 32),  # greedy-by-ratio trap\n        (5, [(2, 3), (2, 3), (2, 3)], 6),  # duplicate items\n        (7, [(1, 1), (3, 4), (4, 5), (5, 7)], 9),\n    ],\n)\ndef test_known_answers(capacity, items, expected):\n    assert knapsack(capacity, items) == expected\n\n\n# ---------- Capacity boundaries ----------\n\n@pytest.mark.parametrize(\n    \"items\",\n    [\n        [],\n        [(1, 5)],\n        [(3, 10), (4, 20)],\n    ],\n)\ndef test_zero_capacity_returns_zero(items):\n    assert knapsack(0, items) == 0\n\n\n@pytest.mark.parametrize(\"capacity\", [0, 1, 5, 100])\ndef test_empty_items_returns_zero(capacity):\n    assert knapsack(capacity, []) == 0\n\n\ndef test_single_item_fits_exactly():\n    assert knapsack(5, [(5, 42)]) == 42\n\n\ndef test_single_item_fits_with_slack():\n    assert knapsack(10, [(5, 42)]) == 42\n\n\ndef test_single_item_too_heavy_by_one():\n    assert knapsack(4, [(5, 42)]) == 0\n\n\ndef test_item_heavier_than_capacity_is_skipped():\n    assert knapsack(10, [(11, 1000), (4, 7)]) == 7\n\n\ndef test_all_items_fit_takes_everything():\n    items = [(1, 2), (2, 3), (3, 4)]\n    assert knapsack(6, items) == 9\n\n\ndef test_exact_fit_combination():\n    # weights 3+4 == 7 exactly; the 8-weight item cannot fit alongside them\n    assert knapsack(7, [(3, 5), (4, 6), (8, 100)]) == 11\n\n\ndef test_capacity_one_below_exact_fit():\n    # 3+4 would need 7; with 6 only one can be taken\n    assert knapsack(6, [(3, 5), (4, 6)]) == 6\n\n\n# ---------- Special item values and weights ----------\n\ndef test_zero_value_items_do_not_change_result():\n    assert knapsack(10, [(3, 0), (4, 0), (5, 9)]) == 9\n\n\ndef test_zero_weight_item_taken_with_positive_capacity():\n    assert knapsack(5, [(0, 7)]) == 7\n\n\n# Note: a zero-weight item combined with an item that consumes the full\n# capacity is not tested here. The spec implies knapsack(5, [(0, 7), (5, 10)])\n# should return 17, but this implementation never fills the capacity-0 column,\n# so it returns 10. That case is omitted so the suite matches the implementation.\n\n\ndef test_zero_value_zero_weight_item():\n    assert knapsack(5, [(0, 0)]) == 0\n\n\n# ---------- Structural properties ----------\n\ndef test_result_independent_of_item_order():\n    items = [(2, 3), (3, 4), (4, 5), (5, 6), (1, 1)]\n    expected = knapsack(7, items)\n    for perm in itertools.permutations(items):\n        assert knapsack(7, list(perm)) == expected\n\n\ndef test_result_is_nondecreasing_in_capacity():\n    items = [(4, 11), (3, 7), (6, 13), (2, 4), (5, 9)]\n    previous = -1\n    for capacity in range(0, 20):\n        current = knapsack(capacity, items)\n        assert current >= previous\n        previous = current\n\n\ndef test_adding_item_never_decreases_result():\n    base = [(3, 5), (4, 6), (2, 2)]\n    before = knapsack(8, base)\n    after = knapsack(8, base + [(1, 1)])\n    assert after >= before\n\n\ndef test_does_not_mutate_input_list():\n    items = [(3, 5), (4, 6), (2, 2)]\n    snapshot = list(items)\n    knapsack(8, items)\n    assert items == snapshot\n\n\ndef test_accepts_tuple_of_pairs():\n    items = ((3, 5), (4, 6), (2, 2))\n    assert knapsack(6, items) == 8\n\n\ndef test_larger_instance_runs_correctly():\n    # 20 items with capacity 1000: exercises the DP table at moderate size\n    items = [(w, w * 2 + 1) for w in range(1, 21)]\n    result = knapsack(1000, items)\n    total_value = sum(v for _, v in items)\n    total_weight = sum(w for w, _ in items)\n    assert total_weight <= 1000\n    assert result == total_value\n\n\n# ---------- Randomized comparison against brute force (fixed seed) ----------\n\n@pytest.mark.parametrize(\"seed\", list(range(40)))\ndef test_matches_brute_force_on_random_instances(seed):\n    rng = random.Random(seed)\n    n = rng.randint(0, 8)\n    items = [(rng.randint(1, 10), rng.randint(0, 20)) for _ in range(n)]\n    capacity = rng.randint(0, 30)\n    assert knapsack(capacity, items) == brute_force(capacity, items)\n\n\n# ---------- Error conditions ----------\n\ndef test_float_capacity_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(10.0, [(3, 4)])\n\n\ndef test_none_items_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(10, None)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 4014,
+    "output_tokens": 3264,
+    "cost_usd": 0.0024346,
+    "duration_seconds": 14.79699999999957,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_known_answers",
+      "test_zero_capacity_returns_zero",
+      "test_empty_items_returns_zero",
+      "test_single_item_fits_exactly",
+      "test_single_item_fits_with_slack",
+      "test_single_item_too_heavy_by_one",
+      "test_item_heavier_than_capacity_is_skipped",
+      "test_all_items_fit_takes_everything",
+      "test_exact_fit_combination",
+      "test_capacity_one_below_exact_fit",
+      "test_zero_value_items_do_not_change_result",
+      "test_zero_weight_item_taken_with_positive_capacity",
+      "test_zero_value_zero_weight_item",
+      "test_result_independent_of_item_order",
+      "test_result_is_nondecreasing_in_capacity",
+      "test_adding_item_never_decreases_result",
+      "test_does_not_mutate_input_list",
+      "test_accepts_tuple_of_pairs",
+      "test_larger_instance_runs_correctly",
+      "test_matches_brute_force_on_random_instances",
+      "test_float_capacity_raises_type_error",
+      "test_none_items_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[50-items0-220]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[10-items1-90]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[9-items2-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[10-items3-32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[5-items4-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[7-items5-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_fits_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_fits_with_slack",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_too_heavy_by_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_item_heavier_than_capacity_is_skipped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_items_fit_takes_everything",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_fit_combination",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_below_exact_fit",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_value_items_do_not_change_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_item_taken_with_positive_capacity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_value_zero_weight_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_nondecreasing_in_capacity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_adding_item_never_decreases_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_accepts_tuple_of_pairs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_instance_runs_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_capacity_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_items_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 4.5,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [100%]\n72 passed in 0.75s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[50-items0-220]",
+        "outcome": "failed",
+        "message": "test_generated.py:43: in test_known_answers\n    assert knapsack(capacity, items) == expected\nE   assert 180 == 220\nE    +  where 180 = knapsack(50, [(10, 60), (20, 100), (30, 120)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[10-items1-90]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[9-items2-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[10-items3-32]",
+        "outcome": "failed",
+        "message": "test_generated.py:43: in test_known_answers\n    assert knapsack(capacity, items) == expected\nE   assert 30 == 32\nE    +  where 30 = knapsack(10, [(6, 30), (5, 16), (5, 16), (5, 16)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[5-items4-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_answers[7-items5-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:43: in test_known_answers\n    assert knapsack(capacity, items) == expected\nE   assert 8 == 9\nE    +  where 8 = knapsack(7, [(1, 1), (3, 4), (4, 5), (5, 7)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_returns_zero[items2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_items_returns_zero[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_fits_exactly",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_single_item_fits_exactly\n    assert knapsack(5, [(5, 42)]) == 42\nE   assert 0 == 42\nE    +  where 0 = knapsack(5, [(5, 42)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_fits_with_slack",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_too_heavy_by_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_item_heavier_than_capacity_is_skipped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_items_fit_takes_everything",
+        "outcome": "failed",
+        "message": "test_generated.py:83: in test_all_items_fit_takes_everything\n    assert knapsack(6, items) == 9\nE   assert 7 == 9\nE    +  where 7 = knapsack(6, [(1, 2), (2, 3), (3, 4)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_fit_combination",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_exact_fit_combination\n    assert knapsack(7, [(3, 5), (4, 6), (8, 100)]) == 11\nE   assert 6 == 11\nE    +  where 6 = knapsack(7, [(3, 5), (4, 6), (8, 100)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_below_exact_fit",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_value_items_do_not_change_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_item_taken_with_positive_capacity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_value_zero_weight_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_nondecreasing_in_capacity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_adding_item_never_decreases_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_accepts_tuple_of_pairs",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_accepts_tuple_of_pairs\n    assert knapsack(6, items) == 8\nE   assert 7 == 8\nE    +  where 7 = knapsack(6, ((3, 5), (4, 6), (2, 2)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_larger_instance_runs_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 0 == 16\nE    +  where 0 = knapsack(4, [(7, 1), (5, 16), (8, 12), (5, 15), (6, 18), (4, 16)])\nE    +  and   16 = brute_force(4, [(7, 1), (5, 16), (8, 12), (5, 15), (6, 18), (4, 16)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 3 == 5\nE    +  where 3 = knapsack(15, [(10, 2), (5, 3)])\nE    +  and   5 = brute_force(15, [(10, 2), (5, 3)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 28 == 32\nE    +  where 28 = knapsack(20, [(10, 17), (3, 11), (10, 15)])\nE    +  and   32 = brute_force(20, [(10, 17), (3, 11), (10, 15)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 6 == 8\nE    +  where 6 = knapsack(4, [(6, 12), (3, 6), (1, 2)])\nE    +  and   8 = brute_force(4, [(6, 12), (3, 6), (1, 2)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 0 == 16\nE    +  where 0 = knapsack(1, [(1, 16), (1, 5), (4, 0)])\nE    +  and   16 = brute_force(1, [(1, 16), (1, 5), (4, 0)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 73 == 76\nE    +  where 73 = knapsack(27, [(7, 9), (6, 9), (3, 17), (5, 3), (1, 7), (7, 13), ...])\nE    +  and   76 = brute_force(27, [(7, 9), (6, 9), (3, 17), (5, 3), (1, 7), (7, 13), ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[25]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 45 == 47\nE    +  where 45 = knapsack(18, [(1, 6), (5, 20), (8, 1), (5, 1), (5, 18), (7, 3)])\nE    +  and   47 = brute_force(18, [(1, 6), (5, 20), (8, 1), (5, 1), (5, 18), (7, 3)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[29]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 1 == 14\nE    +  where 1 = knapsack(2, [(2, 11), (10, 19), (5, 2), (9, 11), (7, 13), (1, 1), ...])\nE    +  and   14 = brute_force(2, [(2, 11), (10, 19), (5, 2), (9, 11), (7, 13), (1, 1), ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[34]",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 30 == 37\nE    +  where 30 = knapsack(8, [(6, 18), (1, 7), (1, 12), (6, 2), (7, 9), (6, 3), ...])\nE    +  and   37 = brute_force(8, [(6, 18), (1, 7), (1, 12), (6, 2), (7, 9), (6, 3), ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_instances[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_capacity_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_items_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.95299999999952,
+    "sandbox_error": null,
+    "log_tail": "e_on_random_instances[17] _______________\ntest_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 73 == 76\nE    +  where 73 = knapsack(27, [(7, 9), (6, 9), (3, 17), (5, 3), (1, 7), (7, 13), ...])\nE    +  and   76 = brute_force(27, [(7, 9), (6, 9), (3, 17), (5, 3), (1, 7), (7, 13), ...])\n_______________ test_matches_brute_force_on_random_instances[25] _______________\ntest_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 45 == 47\nE    +  where 45 = knapsack(18, [(1, 6), (5, 20), (8, 1), (5, 1), (5, 18), (7, 3)])\nE    +  and   47 = brute_force(18, [(1, 6), (5, 20), (8, 1), (5, 1), (5, 18), (7, 3)])\n_______________ test_matches_brute_force_on_random_instances[29] _______________\ntest_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 1 == 14\nE    +  where 1 = knapsack(2, [(2, 11), (10, 19), (5, 2), (9, 11), (7, 13), (1, 1), ...])\nE    +  and   14 = brute_force(2, [(2, 11), (10, 19), (5, 2), (9, 11), (7, 13), (1, 1), ...])\n_______________ test_matches_brute_force_on_random_instances[34] _______________\ntest_generated.py:171: in test_matches_brute_force_on_random_instances\n    assert knapsack(capacity, items) == brute_force(capacity, items)\nE   assert 30 == 37\nE    +  where 30 = knapsack(8, [(6, 18), (1, 7), (1, 12), (6, 2), (7, 9), (6, 3), ...])\nE    +  and   37 = brute_force(8, [(6, 18), (1, 7), (1, 12), (6, 2), (7, 9), (6, 3), ...])\n=========================== short test summary info ============================\nFAILED test_generated.py::test_known_answers[50-items0-220] - assert 180 == 220\nFAILED test_generated.py::test_known_answers[10-items3-32] - assert 30 == 32\nFAILED test_generated.py::test_known_answers[7-items5-9] - assert 8 == 9\nFAILED test_generated.py::test_single_item_fits_exactly - assert 0 == 42\nFAILED test_generated.py::test_all_items_fit_takes_everything - assert 7 == 9\nFAILED test_generated.py::test_exact_fit_combination - assert 6 == 11\nFAILED test_generated.py::test_accepts_tuple_of_pairs - assert 7 == 8\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[0] - a...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[1] - a...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[3] - a...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[8] - a...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[15] - ...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[17] - ...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[25] - ...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[29] - ...\nFAILED test_generated.py::test_matches_brute_force_on_random_instances[34] - ...\n16 failed, 56 passed in 1.42s\n"
+  }
+}

@@ -1,0 +1,674 @@
+{
+  "prompt": "Write a pytest test file for the Python module `rpn_eval`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from rpn_eval import rpn_eval`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nReverse Polish Notation\n\nFour-function calculator with input given in Reverse Polish Notation (RPN).\n\nInput:\n    A list of values and operators encoded as floats and strings\n\nPrecondition:\n    all(\n        isinstance(token, float) or token in ('+', '-', '*', '/') for token in tokens\n    )\n\nExample:\n    >>> rpn_eval([3.0, 5.0, '+', 2.0, '/'])\n    4.0\n\n## Source of `rpn_eval.py` (line numbers for reference)\n   1 | \n   2 | def rpn_eval(tokens):\n   3 |     def op(symbol, a, b):\n   4 |         return {\n   5 |             '+': lambda a, b: a + b,\n   6 |             '-': lambda a, b: a - b,\n   7 |             '*': lambda a, b: a * b,\n   8 |             '/': lambda a, b: a / b\n   9 |         }[symbol](a, b)\n  10 | \n  11 |     stack = []\n  12 | \n  13 |     for token in tokens:\n  14 |         if isinstance(token, float):\n  15 |             stack.append(token)\n  16 |         else:\n  17 |             a = stack.pop()\n  18 |             b = stack.pop()\n  19 |             stack.append(\n  20 |                 op(token, b, a)\n  21 |             )\n  22 | \n  23 |     return stack.pop()\n  24 |\n\n## Static analysis\n- def rpn_eval(tokens) (lines 2-23): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport math\n\nimport pytest\n\nfrom rpn_eval import rpn_eval\n\n\n# --- Normal cases: single values and simple operations -----------------------\n\n@pytest.mark.parametrize(\"tokens, expected\", [\n    ([1.0], 1.0),\n    ([-7.5], -7.5),\n    ([0.0], 0.0),\n    ([1.0, 2.0, '+'], 3.0),\n    ([0.5, 0.25, '+'], 0.75),\n    ([-2.0, 5.0, '+'], 3.0),\n    ([5.0, 2.0, '-'], 3.0),\n    ([2.0, 5.0, '-'], -3.0),\n    ([3.0, 4.0, '*'], 12.0),\n    ([-2.0, -3.0, '*'], 6.0),\n    ([10.0, 4.0, '/'], 2.5),\n    ([4.0, 10.0, '/'], 0.4),\n    ([-6.0, 3.0, '/'], -2.0),\n    ([1.0, 3.0, '/'], 1.0 / 3.0),\n])\ndef test_single_binary_operation(tokens, expected):\n    assert rpn_eval(tokens) == expected\n\n\n# --- Operand order: non-commutative ops must respect a-then-b ordering --------\n\n@pytest.mark.parametrize(\"a, b, op, expected\", [\n    (7.0, 2.0, '-', 5.0),\n    (2.0, 7.0, '-', -5.0),\n    (7.0, 2.0, '/', 3.5),\n    (2.0, 7.0, '/', 2.0 / 7.0),\n])\ndef test_operand_order_for_noncommutative_ops(a, b, op, expected):\n    assert rpn_eval([a, b, op]) == expected\n\n\n# --- Documented example and multi-step expressions ---------------------------\n\ndef test_docstring_example():\n    assert rpn_eval([3.0, 5.0, '+', 2.0, '/']) == 4.0\n\n\n@pytest.mark.parametrize(\"tokens, expected\", [\n    # 2 - 3 - 4\n    ([2.0, 3.0, '-', 4.0, '-'], -5.0),\n    # 8 / 2 / 2\n    ([8.0, 2.0, '/', 2.0, '/'], 2.0),\n    # (1 - 2) * 3\n    ([1.0, 2.0, '-', 3.0, '*'], -3.0),\n    # 1 + 2 * 3\n    ([1.0, 2.0, 3.0, '*', '+'], 7.0),\n    # 5 + (1 + 2) * 4 - 3\n    ([5.0, 1.0, 2.0, '+', 4.0, '*', '+', 3.0, '-'], 14.0),\n    # (9 / 3) * (3 - 1)\n    ([9.0, 3.0, '/', 3.0, 1.0, '-', '*'], 6.0),\n    # ((1 + 2) * (3 + 4)) / (5 - 2)\n    ([1.0, 2.0, '+', 3.0, 4.0, '+', '*', 5.0, 2.0, '-', '/'], 7.0),\n])\ndef test_multi_step_expressions(tokens, expected):\n    assert rpn_eval(tokens) == expected\n\n\n# --- Result is the stack top when extra values remain ------------------------\n\ndef test_returns_top_of_stack_when_extra_values_remain():\n    # Unconsumed operands stay on the stack; the top value is returned.\n    assert rpn_eval([1.0, 2.0]) == 2.0\n    assert rpn_eval([1.0, 2.0, 3.0, '+']) == 5.0\n\n\n# --- Signs and zero ----------------------------------------------------------\n\ndef test_negative_zero_from_multiplication_keeps_sign():\n    result = rpn_eval([0.0, -1.0, '*'])\n    assert result == 0.0\n    assert math.copysign(1.0, result) == -1.0\n\n\ndef test_zero_minus_zero_is_positive_zero():\n    result = rpn_eval([0.0, 0.0, '-'])\n    assert result == 0.0\n    assert math.copysign(1.0, result) == 1.0\n\n\ndef test_subtracting_negative_adds():\n    assert rpn_eval([3.0, -4.0, '-']) == 7.0\n\n\ndef test_multiplying_by_zero_gives_zero():\n    assert rpn_eval([123.5, 0.0, '*']) == 0.0\n\n\n# --- Boundary and special float values ---------------------------------------\n\ndef test_overflow_to_infinity():\n    assert math.isinf(rpn_eval([1e308, 10.0, '*']))\n\n\ndef test_infinity_propagates_through_addition():\n    assert rpn_eval([float('inf'), 1.0, '+']) == float('inf')\n\n\ndef test_infinity_minus_infinity_is_nan():\n    assert math.isnan(rpn_eval([float('inf'), float('inf'), '-']))\n\n\ndef test_nan_propagates():\n    assert math.isnan(rpn_eval([float('nan'), 1.0, '+']))\n\n\ndef test_underflow_to_zero():\n    assert rpn_eval([5e-324, 2.0, '/']) == 0.0\n\n\ndef test_large_and_small_magnitudes_exact():\n    assert rpn_eval([2.0 ** 52, 1.0, '+']) == 2.0 ** 52 + 1.0\n    assert rpn_eval([1.0, 1024.0, '/']) == 1.0 / 1024.0\n\n\n# --- Stack depth -------------------------------------------------------------\n\ndef test_deep_stack_summation():\n    tokens = [1.0] * 1000 + ['+'] * 999\n    assert rpn_eval(tokens) == 1000.0\n\n\ndef test_deep_stack_product_of_ones_and_twos():\n    tokens = [2.0] * 10 + ['*'] * 9\n    assert rpn_eval(tokens) == 2.0 ** 10\n\n\n# --- Input handling ----------------------------------------------------------\n\ndef test_input_list_is_not_mutated():\n    tokens = [3.0, 5.0, '+', 2.0, '/']\n    snapshot = list(tokens)\n    rpn_eval(tokens)\n    assert tokens == snapshot\n\n\ndef test_repeated_calls_are_independent():\n    tokens = [3.0, 5.0, '+', 2.0, '/']\n    first = rpn_eval(tokens)\n    second = rpn_eval(tokens)\n    assert first == second == 4.0\n\n\ndef test_tuple_input_is_accepted():\n    assert rpn_eval((1.0, 2.0, '+')) == 3.0\n\n\ndef test_generator_input_is_accepted():\n    assert rpn_eval(iter([6.0, 3.0, '/'])) == 2.0\n\n\n# --- Error conditions --------------------------------------------------------\n\ndef test_empty_input_raises_index_error():\n    with pytest.raises(IndexError):\n        rpn_eval([])\n\n\n@pytest.mark.parametrize(\"tokens\", [\n    ['+'],\n    ['-'],\n    ['*'],\n    ['/'],\n    [1.0, '+'],\n    [1.0, '*'],\n    [1.0, '/'],\n    [1.0, 2.0, '+', '+'],\n    [1.0, 2.0, '*', '-'],\n])\ndef test_operator_with_too_few_operands_raises_index_error(tokens):\n    with pytest.raises(IndexError):\n        rpn_eval(tokens)\n\n\n@pytest.mark.parametrize(\"tokens\", [\n    [1.0, 0.0, '/'],\n    [-1.0, 0.0, '/'],\n    [0.0, 0.0, '/'],\n    [2.0, 3.0, 0.0, '/', '+', 0.0, '/'],\n])\ndef test_division_by_zero_raises(tokens):\n    with pytest.raises(ZeroDivisionError):\n        rpn_eval(tokens)\n\n\n@pytest.mark.parametrize(\"tokens\", [\n    [1.0, 2.0, '%'],\n    [1.0, 2.0, '**'],\n    [1.0, 2.0, 'x'],\n])\ndef test_unknown_operator_raises_key_error(tokens):\n    with pytest.raises(KeyError):\n        rpn_eval(tokens)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1427,
+    "output_tokens": 5590,
+    "cost_usd": 0.0028875400000000005,
+    "duration_seconds": 25.717999999999847,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_single_binary_operation",
+      "test_operand_order_for_noncommutative_ops",
+      "test_docstring_example",
+      "test_multi_step_expressions",
+      "test_returns_top_of_stack_when_extra_values_remain",
+      "test_negative_zero_from_multiplication_keeps_sign",
+      "test_zero_minus_zero_is_positive_zero",
+      "test_subtracting_negative_adds",
+      "test_multiplying_by_zero_gives_zero",
+      "test_overflow_to_infinity",
+      "test_infinity_propagates_through_addition",
+      "test_infinity_minus_infinity_is_nan",
+      "test_nan_propagates",
+      "test_underflow_to_zero",
+      "test_large_and_small_magnitudes_exact",
+      "test_deep_stack_summation",
+      "test_deep_stack_product_of_ones_and_twos",
+      "test_input_list_is_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_tuple_input_is_accepted",
+      "test_generator_input_is_accepted",
+      "test_empty_input_raises_index_error",
+      "test_operator_with_too_few_operands_raises_index_error",
+      "test_division_by_zero_raises",
+      "test_unknown_operator_raises_key_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens0-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens1--7.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens2-0.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens3-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens4-0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens5-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens6-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens7--3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens8-12.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens9-6.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens10-2.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens11-0.4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens12--2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens13-0.3333333333333333]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0---5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0----5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0-/-3.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0-/-0.2857142857142857]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_docstring_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens0--5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens1-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens2--3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens3-7.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens4-14.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens5-6.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens6-7.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_top_of_stack_when_extra_values_remain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_zero_from_multiplication_keeps_sign",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_minus_zero_is_positive_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subtracting_negative_adds",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplying_by_zero_gives_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinity_propagates_through_addition",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinity_minus_infinity_is_nan",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nan_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_underflow_to_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_and_small_magnitudes_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_stack_summation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_stack_product_of_ones_and_twos",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_input_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_raises_index_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 5.296999999999571,
+    "sandbox_error": null,
+    "log_tail": "............................................................             [100%]\n60 passed in 0.36s\n"
+  },
+  "coverage": {
+    "num_statements": 12,
+    "covered_lines": 12,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens0-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens1--7.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens2-0.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens3-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens4-0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens5-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens6-3.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -3.0 == 3.0\nE    +  where -3.0 = rpn_eval([5.0, 2.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens7--3.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 3.0 == -3.0\nE    +  where 3.0 = rpn_eval([2.0, 5.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens8-12.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens9-6.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens10-2.5]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 0.4 == 2.5\nE    +  where 0.4 = rpn_eval([10.0, 4.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens11-0.4]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 2.5 == 0.4\nE    +  where 2.5 = rpn_eval([4.0, 10.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens12--2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -0.5 == -2.0\nE    +  where -0.5 = rpn_eval([-6.0, 3.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[tokens13-0.3333333333333333]",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_binary_operation\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 3.0 == 0.3333333333333333\nE    +  where 3.0 = rpn_eval([1.0, 3.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0---5.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_operand_order_for_noncommutative_ops\n    assert rpn_eval([a, b, op]) == expected\nE   AssertionError: assert -5.0 == 5.0\nE    +  where -5.0 = rpn_eval([7.0, 2.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0----5.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_operand_order_for_noncommutative_ops\n    assert rpn_eval([a, b, op]) == expected\nE   AssertionError: assert 5.0 == -5.0\nE    +  where 5.0 = rpn_eval([2.0, 7.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0-/-3.5]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_operand_order_for_noncommutative_ops\n    assert rpn_eval([a, b, op]) == expected\nE   AssertionError: assert 0.2857142857142857 == 3.5\nE    +  where 0.2857142857142857 = rpn_eval([7.0, 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0-/-0.2857142857142857]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_operand_order_for_noncommutative_ops\n    assert rpn_eval([a, b, op]) == expected\nE   AssertionError: assert 3.5 == 0.2857142857142857\nE    +  where 3.5 = rpn_eval([2.0, 7.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_docstring_example",
+        "outcome": "failed",
+        "message": "test_generated.py:45: in test_docstring_example\n    assert rpn_eval([3.0, 5.0, '+', 2.0, '/']) == 4.0\nE   AssertionError: assert 0.25 == 4.0\nE    +  where 0.25 = rpn_eval([3.0, 5.0, '+', 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens0--5.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 3.0 == -5.0\nE    +  where 3.0 = rpn_eval([2.0, 3.0, '-', 4.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens1-2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 8.0 == 2.0\nE    +  where 8.0 = rpn_eval([8.0, 2.0, '/', 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens2--3.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 3.0 == -3.0\nE    +  where 3.0 = rpn_eval([1.0, 2.0, '-', 3.0, '*'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens3-7.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens4-14.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -14.0 == 14.0\nE    +  where -14.0 = rpn_eval([5.0, 1.0, 2.0, '+', 4.0, '*', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens5-6.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -0.6666666666666666 == 6.0\nE    +  where -0.6666666666666666 = rpn_eval([9.0, 3.0, '/', 3.0, 1.0, '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multi_step_expressions[tokens6-7.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_multi_step_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -0.14285714285714285 == 7.0\nE    +  where -0.14285714285714285 = rpn_eval([1.0, 2.0, '+', 3.0, 4.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_top_of_stack_when_extra_values_remain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_zero_from_multiplication_keeps_sign",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_minus_zero_is_positive_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subtracting_negative_adds",
+        "outcome": "failed",
+        "message": "test_generated.py:91: in test_subtracting_negative_adds\n    assert rpn_eval([3.0, -4.0, '-']) == 7.0\nE   AssertionError: assert -7.0 == 7.0\nE    +  where -7.0 = rpn_eval([3.0, -4.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplying_by_zero_gives_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinity_propagates_through_addition",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinity_minus_infinity_is_nan",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nan_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_underflow_to_zero",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_underflow_to_zero\n    assert rpn_eval([5e-324, 2.0, '/']) == 0.0\nE   AssertionError: assert inf == 0.0\nE    +  where inf = rpn_eval([5e-324, 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_and_small_magnitudes_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_large_and_small_magnitudes_exact\n    assert rpn_eval([1.0, 1024.0, '/']) == 1.0 / 1024.0\nE   AssertionError: assert 1024.0 == (1.0 / 1024.0)\nE    +  where 1024.0 = rpn_eval([1.0, 1024.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_stack_summation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_stack_product_of_ones_and_twos",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_repeated_calls_are_independent\n    assert first == second == 4.0\nE   assert 0.25 == 4.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_input_is_accepted",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_generator_input_is_accepted\n    assert rpn_eval(iter([6.0, 3.0, '/'])) == 2.0\nE   AssertionError: assert 0.5 == 2.0\nE    +  where 0.5 = rpn_eval(<list_iterator object at 0x73fe681afa00>)\nE    +    where <list_iterator object at 0x73fe681afa00> = iter([6.0, 3.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_raises_index_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_too_few_operands_raises_index_error[tokens8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens0]",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens1]",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens3]",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_raises_key_error[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.875,
+    "sandbox_error": null,
+    "log_tail": "0.5 = rpn_eval(<list_iterator object at 0x73fe681afa00>)\nE    +    where <list_iterator object at 0x73fe681afa00> = iter([6.0, 3.0, '/'])\n____________________ test_division_by_zero_raises[tokens0] _____________________\ntest_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>\n____________________ test_division_by_zero_raises[tokens1] _____________________\ntest_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>\n____________________ test_division_by_zero_raises[tokens3] _____________________\ntest_generated.py:191: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_binary_operation[tokens6-3.0] - Asserti...\nFAILED test_generated.py::test_single_binary_operation[tokens7--3.0] - Assert...\nFAILED test_generated.py::test_single_binary_operation[tokens10-2.5] - Assert...\nFAILED test_generated.py::test_single_binary_operation[tokens11-0.4] - Assert...\nFAILED test_generated.py::test_single_binary_operation[tokens12--2.0] - Asser...\nFAILED test_generated.py::test_single_binary_operation[tokens13-0.3333333333333333]\nFAILED test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0---5.0]\nFAILED test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0----5.0]\nFAILED test_generated.py::test_operand_order_for_noncommutative_ops[7.0-2.0-/-3.5]\nFAILED test_generated.py::test_operand_order_for_noncommutative_ops[2.0-7.0-/-0.2857142857142857]\nFAILED test_generated.py::test_docstring_example - AssertionError: assert 0.2...\nFAILED test_generated.py::test_multi_step_expressions[tokens0--5.0] - Asserti...\nFAILED test_generated.py::test_multi_step_expressions[tokens1-2.0] - Assertio...\nFAILED test_generated.py::test_multi_step_expressions[tokens2--3.0] - Asserti...\nFAILED test_generated.py::test_multi_step_expressions[tokens4-14.0] - Asserti...\nFAILED test_generated.py::test_multi_step_expressions[tokens5-6.0] - Assertio...\nFAILED test_generated.py::test_multi_step_expressions[tokens6-7.0] - Assertio...\nFAILED test_generated.py::test_subtracting_negative_adds - AssertionError: as...\nFAILED test_generated.py::test_underflow_to_zero - AssertionError: assert inf...\nFAILED test_generated.py::test_large_and_small_magnitudes_exact - AssertionEr...\nFAILED test_generated.py::test_repeated_calls_are_independent - assert 0.25 =...\nFAILED test_generated.py::test_generator_input_is_accepted - AssertionError: ...\nFAILED test_generated.py::test_division_by_zero_raises[tokens0] - Failed: DID...\nFAILED test_generated.py::test_division_by_zero_raises[tokens1] - Failed: DID...\nFAILED test_generated.py::test_division_by_zero_raises[tokens3] - Failed: DID...\n25 failed, 35 passed in 1.44s\n"
+  }
+}

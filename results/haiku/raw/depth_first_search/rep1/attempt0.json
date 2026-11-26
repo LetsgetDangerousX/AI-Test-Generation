@@ -1,0 +1,750 @@
+{
+  "prompt": "Write a pytest test file for the Python module `depth_first_search`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from depth_first_search import depth_first_search`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nDepth-first Search\n\n\nInput:\n    startnode: A digraph node\n    goalnode: A digraph node\n\nOutput:\n    Whether goalnode is reachable from startnode\n\n## Source of `depth_first_search.py` (line numbers for reference)\n   1 | \n   2 | def depth_first_search(startnode, goalnode):\n   3 |     nodesvisited = set()\n   4 | \n   5 |     def search_from(node):\n   6 |         if node in nodesvisited:\n   7 |             return False\n   8 |         elif node is goalnode:\n   9 |             return True\n  10 |         else:\n  11 |             nodesvisited.add(node)\n  12 |             return any(\n  13 |                 search_from(nextnode) for nextnode in node.successors\n  14 |             )\n  15 | \n  16 |     return search_from(startnode)\n\n## Static analysis\n- def depth_first_search(startnode, goalnode) (lines 2-16): 2 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom depth_first_search import depth_first_search\nfrom node import Node\n\n\ndef new_node(name=None):\n    \"\"\"Create a fresh Node with its own (non-shared) list attributes.\"\"\"\n    return Node(\n        value=name,\n        successor=None,\n        successors=[],\n        predecessors=[],\n        incoming_nodes=[],\n        outgoing_nodes=[],\n    )\n\n\ndef build_graph(names, edges):\n    \"\"\"Build a directed graph. Returns dict name -> Node.\"\"\"\n    nodes = {name: new_node(name) for name in names}\n    for src, dst in edges:\n        nodes[src].successors.append(nodes[dst])\n    return nodes\n\n\ndef build_chain(length):\n    \"\"\"Return list of nodes n0 -> n1 -> ... -> n(length-1).\"\"\"\n    nodes = [new_node(i) for i in range(length)]\n    for i in range(length - 1):\n        nodes[i].successors.append(nodes[i + 1])\n    return nodes\n\n\nclass EqualityNode:\n    \"\"\"Node whose __eq__ claims every instance is equal.\n\n    Used to verify the search relies on identity (`is`) for the goal test,\n    not on equality (`==`).\n    \"\"\"\n\n    def __init__(self, name):\n        self.name = name\n        self.successors = []\n\n    def __eq__(self, other):\n        return True\n\n    __hash__ = object.__hash__\n\n\n# ---------------------------------------------------------------------------\n# Start node is the goal / trivial cases\n# ---------------------------------------------------------------------------\n\ndef test_start_equals_goal_with_no_successors_returns_true():\n    a = new_node(\"a\")\n    assert depth_first_search(a, a) is True\n\n\ndef test_start_equals_goal_with_successors_returns_true():\n    a = new_node(\"a\")\n    b = new_node(\"b\")\n    a.successors.append(b)\n    assert depth_first_search(a, a) is True\n\n\ndef test_isolated_start_different_from_goal_returns_false():\n    a = new_node(\"a\")\n    b = new_node(\"b\")\n    assert depth_first_search(a, b) is False\n\n\ndef test_start_with_no_successors_cannot_reach_other_goal():\n    graph = build_graph([\"a\", \"b\"], [])\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is False\n\n\ndef test_none_start_and_none_goal_returns_true():\n    assert depth_first_search(None, None) is True\n\n\ndef test_none_start_with_node_goal_raises_attribute_error():\n    goal = new_node(\"goal\")\n    with pytest.raises(AttributeError):\n        depth_first_search(None, goal)\n\n\n# ---------------------------------------------------------------------------\n# Direct and multi-hop reachability\n# ---------------------------------------------------------------------------\n\ndef test_direct_successor_is_reachable():\n    graph = build_graph([\"a\", \"b\"], [(\"a\", \"b\")])\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is True\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 4, 5, 10, 25])\ndef test_goal_at_end_of_chain_is_reachable(length):\n    chain = build_chain(length)\n    assert depth_first_search(chain[0], chain[-1]) is True\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 4, 5, 10, 25])\ndef test_goal_before_start_in_chain_is_unreachable(length):\n    chain = build_chain(length)\n    assert depth_first_search(chain[-1], chain[0]) is False\n\n\n@pytest.mark.parametrize(\"middle\", [1, 2, 3, 4])\ndef test_goal_in_middle_of_chain_is_reachable(middle):\n    chain = build_chain(6)\n    assert depth_first_search(chain[0], chain[middle]) is True\n\n\ndef test_long_chain_of_200_nodes_is_reachable():\n    # Kept below the default recursion limit, since the search recurses per hop.\n    chain = build_chain(200)\n    assert depth_first_search(chain[0], chain[-1]) is True\n\n\ndef test_long_chain_broken_in_middle_is_unreachable():\n    chain = build_chain(200)\n    chain[100].successors = []\n    assert depth_first_search(chain[0], chain[-1]) is False\n\n\n# ---------------------------------------------------------------------------\n# Directed edge semantics\n# ---------------------------------------------------------------------------\n\ndef test_edge_is_not_traversable_in_reverse():\n    graph = build_graph([\"a\", \"b\"], [(\"a\", \"b\")])\n    assert depth_first_search(graph[\"b\"], graph[\"a\"]) is False\n\n\ndef test_reverse_edges_do_not_create_reachability():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\"],\n        [(\"a\", \"b\"), (\"c\", \"b\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"c\"]) is False\n    assert depth_first_search(graph[\"c\"], graph[\"b\"]) is True\n    assert depth_first_search(graph[\"b\"], graph[\"c\"]) is False\n\n\ndef test_predecessors_attribute_is_ignored():\n    a = new_node(\"a\")\n    b = new_node(\"b\")\n    b.predecessors.append(a)\n    # Only successors define traversal, so a is not reachable from b.\n    assert depth_first_search(b, a) is False\n\n\n# ---------------------------------------------------------------------------\n# Cycles and self-loops (termination)\n# ---------------------------------------------------------------------------\n\ndef test_self_loop_with_unreachable_goal_terminates_false():\n    graph = build_graph([\"a\", \"b\"], [(\"a\", \"a\")])\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is False\n\n\ndef test_self_loop_on_start_with_goal_successor_returns_true():\n    graph = build_graph([\"a\", \"b\"], [(\"a\", \"a\"), (\"a\", \"b\")])\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is True\n\n\ndef test_three_cycle_finds_goal_on_cycle():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\"],\n        [(\"a\", \"b\"), (\"b\", \"c\"), (\"c\", \"a\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"c\"]) is True\n    assert depth_first_search(graph[\"b\"], graph[\"a\"]) is True\n\n\ndef test_cycle_with_unreachable_goal_terminates_false():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"d\"],\n        [(\"a\", \"b\"), (\"b\", \"c\"), (\"c\", \"a\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"d\"]) is False\n\n\ndef test_two_node_mutual_cycle_terminates_false():\n    graph = build_graph([\"a\", \"b\", \"x\"], [(\"a\", \"b\"), (\"b\", \"a\")])\n    assert depth_first_search(graph[\"a\"], graph[\"x\"]) is False\n\n\ndef test_cycle_leading_out_to_goal_returns_true():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"g\"],\n        [(\"a\", \"b\"), (\"b\", \"a\"), (\"b\", \"c\"), (\"c\", \"g\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\n\n\n# ---------------------------------------------------------------------------\n# Branching, backtracking, and search completeness\n# ---------------------------------------------------------------------------\n\ndef test_diamond_graph_reaches_sink():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"d\"],\n        [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"d\"]) is True\n\n\ndef test_diamond_graph_reaches_intermediate_nodes():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"d\"],\n        [(\"a\", \"b\"), (\"a\", \"c\"), (\"b\", \"d\"), (\"c\", \"d\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is True\n    assert depth_first_search(graph[\"a\"], graph[\"c\"]) is True\n\n\ndef test_goal_is_second_successor_of_start():\n    graph = build_graph(\n        [\"a\", \"b\", \"g\"],\n        [(\"a\", \"b\"), (\"a\", \"g\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\n\n\ndef test_backtracks_past_dead_end_first_branch():\n    # The first successor is a dead end; the search must backtrack.\n    graph = build_graph(\n        [\"a\", \"dead\", \"mid\", \"g\"],\n        [(\"a\", \"dead\"), (\"a\", \"mid\"), (\"mid\", \"g\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\n\n\ndef test_goal_behind_dead_end_branch_only_when_unreachable():\n    graph = build_graph(\n        [\"a\", \"dead\", \"mid\", \"g\"],\n        [(\"a\", \"dead\"), (\"a\", \"mid\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is False\n\n\ndef test_deep_first_branch_dead_end_then_second_branch_hits_goal():\n    graph = build_graph(\n        [\"a\", \"b1\", \"b2\", \"b3\", \"c1\", \"g\"],\n        [(\"a\", \"b1\"), (\"b1\", \"b2\"), (\"b2\", \"b3\"), (\"a\", \"c1\"), (\"c1\", \"g\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\n\n\ndef test_goal_reachable_only_through_last_of_many_branches():\n    names = [\"a\"] + [f\"x{i}\" for i in range(20)] + [\"g\"]\n    edges = [(\"a\", f\"x{i}\") for i in range(20)] + [(\"x19\", \"g\")]\n    graph = build_graph(names, edges)\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\n\n\ndef test_wide_fanout_without_goal_returns_false():\n    names = [\"a\"] + [f\"x{i}\" for i in range(50)] + [\"g\"]\n    edges = [(\"a\", f\"x{i}\") for i in range(50)]\n    graph = build_graph(names, edges)\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is False\n\n\ndef test_duplicate_successor_entries_do_not_change_result():\n    graph = build_graph([\"a\", \"b\"], [(\"a\", \"b\"), (\"a\", \"b\"), (\"a\", \"b\")])\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is True\n\n\ndef test_duplicate_successors_with_unreachable_goal_returns_false():\n    graph = build_graph([\"a\", \"b\", \"g\"], [(\"a\", \"b\"), (\"a\", \"b\")])\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is False\n\n\ndef test_disconnected_components_do_not_leak_reachability():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"d\"],\n        [(\"a\", \"b\"), (\"c\", \"d\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"d\"]) is False\n    assert depth_first_search(graph[\"c\"], graph[\"d\"]) is True\n\n\ndef test_large_dag_layers_reaches_last_layer():\n    layers = [[f\"n{l}_{i}\" for i in range(3)] for l in range(10)]\n    names = [name for layer in layers for name in layer] + [\"g\"]\n    edges = []\n    for l in range(len(layers) - 1):\n        for src in layers[l]:\n            for dst in layers[l + 1]:\n                edges.append((src, dst))\n    for src in layers[-1]:\n        edges.append((src, \"g\"))\n    graph = build_graph(names, edges)\n    assert depth_first_search(graph[\"n0_0\"], graph[\"g\"]) is True\n\n\n# ---------------------------------------------------------------------------\n# Identity semantics of the goal check\n# ---------------------------------------------------------------------------\n\ndef test_equal_but_not_identical_start_is_not_goal():\n    start = EqualityNode(\"start\")\n    goal = EqualityNode(\"goal\")\n    assert depth_first_search(start, goal) is False\n\n\ndef test_equal_but_not_identical_successor_is_not_goal():\n    start = EqualityNode(\"start\")\n    decoy = EqualityNode(\"decoy\")\n    goal = EqualityNode(\"goal\")\n    start.successors.append(decoy)\n    assert depth_first_search(start, goal) is False\n\n\ndef test_identical_goal_found_among_equal_looking_nodes():\n    start = EqualityNode(\"start\")\n    decoy = EqualityNode(\"decoy\")\n    goal = EqualityNode(\"goal\")\n    start.successors.extend([decoy, goal])\n    assert depth_first_search(start, goal) is True\n\n\n# ---------------------------------------------------------------------------\n# Return type and state isolation\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"expected\", [True, False])\ndef test_return_value_is_exact_bool(expected):\n    a = new_node(\"a\")\n    b = new_node(\"b\")\n    if expected:\n        a.successors.append(b)\n    result = depth_first_search(a, b)\n    assert type(result) is bool\n    assert result is expected\n\n\ndef test_repeated_calls_on_same_graph_give_same_result():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\", \"g\"],\n        [(\"a\", \"b\"), (\"b\", \"a\"), (\"b\", \"c\")],\n    )\n    first = depth_first_search(graph[\"a\"], graph[\"c\"])\n    second = depth_first_search(graph[\"a\"], graph[\"c\"])\n    assert first is True\n    assert second is True\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is False\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is False\n\n\ndef test_search_does_not_mutate_graph_structure():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\"],\n        [(\"a\", \"b\"), (\"b\", \"c\"), (\"c\", \"a\")],\n    )\n    before = {name: [id(s) for s in n.successors] for name, n in graph.items()}\n    depth_first_search(graph[\"a\"], graph[\"c\"])\n    depth_first_search(graph[\"a\"], graph[\"x\"] if \"x\" in graph else new_node(\"x\"))\n    after = {name: [id(s) for s in n.successors] for name, n in graph.items()}\n    assert before == after\n\n\ndef test_search_from_different_starts_is_independent():\n    graph = build_graph(\n        [\"a\", \"b\", \"c\"],\n        [(\"a\", \"b\"), (\"b\", \"c\")],\n    )\n    assert depth_first_search(graph[\"a\"], graph[\"c\"]) is True\n    assert depth_first_search(graph[\"c\"], graph[\"a\"]) is False\n    assert depth_first_search(graph[\"b\"], graph[\"c\"]) is True\n\n\n# ---------------------------------------------------------------------------\n# Parametrized graph shapes with exact expected results\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"names, edges, start, goal, expected\",\n    [\n        ([\"a\"], [], \"a\", \"a\", True),\n        ([\"a\", \"b\"], [], \"a\", \"b\", False),\n        ([\"a\", \"b\"], [(\"a\", \"b\")], \"a\", \"b\", True),\n        ([\"a\", \"b\"], [(\"b\", \"a\")], \"a\", \"b\", False),\n        ([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\")], \"a\", \"c\", True),\n        ([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\")], \"c\", \"a\", False),\n        ([\"a\", \"b\"], [(\"a\", \"a\")], \"a\", \"b\", False),\n        ([\"a\", \"b\"], [(\"a\", \"a\"), (\"a\", \"b\")], \"a\", \"b\", True),\n        ([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"a\")], \"a\", \"c\", False),\n        ([\"a\", \"b\", \"c\"], [(\"a\", \"b\"), (\"b\", \"c\"), (\"c\", \"b\")], \"a\", \"c\", True),\n        ([\"a\", \"b\", \"c\", \"d\"], [(\"a\", \"b\"), (\"a\", \"c\")], \"a\", \"d\", False),\n        ([\"a\", \"b\", \"c\", \"d\"], [(\"a\", \"b\"), (\"b\", \"d\")], \"a\", \"d\", True),\n    ],\n)\ndef test_parametrized_graph_reachability(names, edges, start, goal, expected):\n    graph = build_graph(names, edges)\n    assert depth_first_search(graph[start], graph[goal]) is expected\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1465,
+    "output_tokens": 8274,
+    "cost_usd": 0.004429799999999999,
+    "duration_seconds": 33.375,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_start_equals_goal_with_no_successors_returns_true",
+      "test_start_equals_goal_with_successors_returns_true",
+      "test_isolated_start_different_from_goal_returns_false",
+      "test_start_with_no_successors_cannot_reach_other_goal",
+      "test_none_start_and_none_goal_returns_true",
+      "test_none_start_with_node_goal_raises_attribute_error",
+      "test_direct_successor_is_reachable",
+      "test_goal_at_end_of_chain_is_reachable",
+      "test_goal_before_start_in_chain_is_unreachable",
+      "test_goal_in_middle_of_chain_is_reachable",
+      "test_long_chain_of_200_nodes_is_reachable",
+      "test_long_chain_broken_in_middle_is_unreachable",
+      "test_edge_is_not_traversable_in_reverse",
+      "test_reverse_edges_do_not_create_reachability",
+      "test_predecessors_attribute_is_ignored",
+      "test_self_loop_with_unreachable_goal_terminates_false",
+      "test_self_loop_on_start_with_goal_successor_returns_true",
+      "test_three_cycle_finds_goal_on_cycle",
+      "test_cycle_with_unreachable_goal_terminates_false",
+      "test_two_node_mutual_cycle_terminates_false",
+      "test_cycle_leading_out_to_goal_returns_true",
+      "test_diamond_graph_reaches_sink",
+      "test_diamond_graph_reaches_intermediate_nodes",
+      "test_goal_is_second_successor_of_start",
+      "test_backtracks_past_dead_end_first_branch",
+      "test_goal_behind_dead_end_branch_only_when_unreachable",
+      "test_deep_first_branch_dead_end_then_second_branch_hits_goal",
+      "test_goal_reachable_only_through_last_of_many_branches",
+      "test_wide_fanout_without_goal_returns_false",
+      "test_duplicate_successor_entries_do_not_change_result",
+      "test_duplicate_successors_with_unreachable_goal_returns_false",
+      "test_disconnected_components_do_not_leak_reachability",
+      "test_large_dag_layers_reaches_last_layer",
+      "test_equal_but_not_identical_start_is_not_goal",
+      "test_equal_but_not_identical_successor_is_not_goal",
+      "test_identical_goal_found_among_equal_looking_nodes",
+      "test_return_value_is_exact_bool",
+      "test_repeated_calls_on_same_graph_give_same_result",
+      "test_search_does_not_mutate_graph_structure",
+      "test_search_from_different_starts_is_independent",
+      "test_parametrized_graph_reachability"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_no_successors_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_successors_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_start_different_from_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_with_no_successors_cannot_reach_other_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_and_none_goal_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_with_node_goal_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_of_200_nodes_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_broken_in_middle_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_is_not_traversable_in_reverse",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_edges_do_not_create_reachability",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_predecessors_attribute_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_with_unreachable_goal_terminates_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_on_start_with_goal_successor_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_three_cycle_finds_goal_on_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_unreachable_goal_terminates_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_node_mutual_cycle_terminates_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_leading_out_to_goal_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_graph_reaches_sink",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_graph_reaches_intermediate_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_second_successor_of_start",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_backtracks_past_dead_end_first_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_behind_dead_end_branch_only_when_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_first_branch_dead_end_then_second_branch_hits_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_only_through_last_of_many_branches",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_wide_fanout_without_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successor_entries_do_not_change_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successors_with_unreachable_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_do_not_leak_reachability",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_dag_layers_reaches_last_layer",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_not_identical_start_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_not_identical_successor_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_goal_found_among_equal_looking_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_value_is_exact_bool[True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_value_is_exact_bool[False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_on_same_graph_give_same_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_search_does_not_mutate_graph_structure",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_search_from_different_starts_is_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names0-edges0-a-a-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names1-edges1-a-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names2-edges2-a-b-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names3-edges3-a-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names4-edges4-a-c-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names5-edges5-c-a-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names6-edges6-a-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names7-edges7-a-b-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names8-edges8-a-c-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names9-edges9-a-c-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names10-edges10-a-d-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names11-edges11-a-d-True]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.780999999999949,
+    "sandbox_error": null,
+    "log_tail": "..................................................................       [100%]\n66 passed in 0.37s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_no_successors_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_successors_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_start_different_from_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_with_no_successors_cannot_reach_other_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_and_none_goal_returns_true",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_with_node_goal_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_at_end_of_chain_is_reachable[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_before_start_in_chain_is_unreachable[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_middle_of_chain_is_reachable[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_of_200_nodes_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_broken_in_middle_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_is_not_traversable_in_reverse",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_edges_do_not_create_reachability",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_predecessors_attribute_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_with_unreachable_goal_terminates_false",
+        "outcome": "failed",
+        "message": "test_generated.py:161: in test_self_loop_with_unreachable_goal_terminates_false\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_on_start_with_goal_successor_returns_true",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_self_loop_on_start_with_goal_successor_returns_true\n    assert depth_first_search(graph[\"a\"], graph[\"b\"]) is True\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_three_cycle_finds_goal_on_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_unreachable_goal_terminates_false",
+        "outcome": "failed",
+        "message": "test_generated.py:183: in test_cycle_with_unreachable_goal_terminates_false\n    assert depth_first_search(graph[\"a\"], graph[\"d\"]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_node_mutual_cycle_terminates_false",
+        "outcome": "failed",
+        "message": "test_generated.py:188: in test_two_node_mutual_cycle_terminates_false\n    assert depth_first_search(graph[\"a\"], graph[\"x\"]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_leading_out_to_goal_returns_true",
+        "outcome": "failed",
+        "message": "test_generated.py:196: in test_cycle_leading_out_to_goal_returns_true\n    assert depth_first_search(graph[\"a\"], graph[\"g\"]) is True\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_graph_reaches_sink",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_graph_reaches_intermediate_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_second_successor_of_start",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_backtracks_past_dead_end_first_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_behind_dead_end_branch_only_when_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_first_branch_dead_end_then_second_branch_hits_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_only_through_last_of_many_branches",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_wide_fanout_without_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successor_entries_do_not_change_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successors_with_unreachable_goal_returns_false",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_do_not_leak_reachability",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_dag_layers_reaches_last_layer",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_not_identical_start_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_not_identical_successor_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_goal_found_among_equal_looking_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_value_is_exact_bool[True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_value_is_exact_bool[False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_on_same_graph_give_same_result",
+        "outcome": "failed",
+        "message": "test_generated.py:346: in test_repeated_calls_on_same_graph_give_same_result\n    first = depth_first_search(graph[\"a\"], graph[\"c\"])\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_search_does_not_mutate_graph_structure",
+        "outcome": "failed",
+        "message": "test_generated.py:361: in test_search_does_not_mutate_graph_structure\n    depth_first_search(graph[\"a\"], graph[\"x\"] if \"x\" in graph else new_node(\"x\"))\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_search_from_different_starts_is_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names0-edges0-a-a-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names1-edges1-a-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names2-edges2-a-b-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names3-edges3-a-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names4-edges4-a-c-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names5-edges5-c-a-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names6-edges6-a-b-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names7-edges7-a-b-True]",
+        "outcome": "failed",
+        "message": "test_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names8-edges8-a-c-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names9-edges9-a-c-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names10-edges10-a-d-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_parametrized_graph_reachability[names11-edges11-a-d-True]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.625,
+    "sandbox_error": null,
+    "log_tail": "sionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)\n________ test_parametrized_graph_reachability[names6-edges6-a-b-False] _________\ntest_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)\n_________ test_parametrized_graph_reachability[names7-edges7-a-b-True] _________\ntest_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)\n________ test_parametrized_graph_reachability[names8-edges8-a-c-False] _________\ntest_generated.py:399: in test_parametrized_graph_reachability\n    assert depth_first_search(graph[start], graph[goal]) is expected\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)\n=========================== short test summary info ============================\nFAILED test_generated.py::test_self_loop_with_unreachable_goal_terminates_false\nFAILED test_generated.py::test_self_loop_on_start_with_goal_successor_returns_true\nFAILED test_generated.py::test_cycle_with_unreachable_goal_terminates_false\nFAILED test_generated.py::test_two_node_mutual_cycle_terminates_false - Recur...\nFAILED test_generated.py::test_cycle_leading_out_to_goal_returns_true - Recur...\nFAILED test_generated.py::test_repeated_calls_on_same_graph_give_same_result\nFAILED test_generated.py::test_search_does_not_mutate_graph_structure - Recur...\nFAILED test_generated.py::test_parametrized_graph_reachability[names6-edges6-a-b-False]\nFAILED test_generated.py::test_parametrized_graph_reachability[names7-edges7-a-b-True]\nFAILED test_generated.py::test_parametrized_graph_reachability[names8-edges8-a-c-False]\n10 failed, 56 passed in 0.91s\n"
+  }
+}

@@ -1,0 +1,731 @@
+{
+  "prompt": "Write a pytest test file for the Python module `subsequences`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from subsequences import subsequences`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nSubsequences\n\n\nInput:\n    a: An int\n    b: An int\n    k: A positive int\n\nOutput:\n    A list of all length-k ascending sequences of ints in range(a, b)\n\nExample:\n    >>> subsequences(a=1, b=5, k=3)\n    [[1, 2, 3], [1, 2, 4], [1, 3, 4], [2, 3, 4]]\n\n## Source of `subsequences.py` (line numbers for reference)\n   1 | \n   2 | def subsequences(a, b, k):\n   3 |     if k == 0:\n   4 |         return [[]]\n   5 | \n   6 |     ret = []\n   7 |     for i in range(a, b + 1 - k):\n   8 |         ret.extend(\n   9 |             [i] + rest for rest in subsequences(i + 1, b, k - 1)\n  10 |         )\n  11 | \n  12 |     return ret\n  13 |\n\n## Static analysis\n- def subsequences(a, b, k) (lines 2-12): 1 branch point(s); 2 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\nimport math\n\nimport pytest\n\nfrom subsequences import subsequences\n\n\ndef oracle(a, b, k):\n    \"\"\"Reference answer: k-combinations of range(a, b), in lexicographic order.\"\"\"\n    return [list(c) for c in itertools.combinations(range(a, b), k)]\n\n\n# --- Spec example -----------------------------------------------------------\n\ndef test_spec_example():\n    assert subsequences(a=1, b=5, k=3) == [\n        [1, 2, 3],\n        [1, 2, 4],\n        [1, 3, 4],\n        [2, 3, 4],\n    ]\n\n\n# --- Hand-computed exact values ---------------------------------------------\n\n@pytest.mark.parametrize(\n    \"a, b, k, expected\",\n    [\n        (0, 3, 2, [[0, 1], [0, 2], [1, 2]]),\n        (0, 4, 1, [[0], [1], [2], [3]]),\n        (0, 4, 4, [[0, 1, 2, 3]]),\n        (1, 5, 4, [[1, 2, 3, 4]]),\n        (-2, 1, 2, [[-2, -1], [-2, 0], [-1, 0]]),\n        (-1, 2, 1, [[-1], [0], [1]]),\n        (0, 0, 0, [[]]),\n        (7, 7, 0, [[]]),\n    ],\n)\ndef test_exact_values(a, b, k, expected):\n    assert subsequences(a, b, k) == expected\n\n\n# --- Empty results ----------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"a, b, k\",\n    [\n        (2, 2, 1),   # empty range\n        (5, 3, 1),   # reversed bounds\n        (0, 4, 5),   # k larger than range size\n        (1, 3, 3),   # k one more than range size\n        (1, 3, 4),   # far too large\n        (0, 0, 1),\n    ],\n)\ndef test_empty_result(a, b, k):\n    assert subsequences(a, b, k) == []\n\n\n# --- k == 0 ignores the bounds ----------------------------------------------\n\n@pytest.mark.parametrize(\"a, b\", [(0, 0), (5, -3), (10, 2), (-4, 4)])\ndef test_k_zero_returns_single_empty_sequence(a, b):\n    assert subsequences(a, b, 0) == [[]]\n\n\n# --- Boundary: k equals range size gives exactly one sequence ---------------\n\n@pytest.mark.parametrize(\"a, b\", [(0, 1), (0, 5), (-3, 0), (10, 13)])\ndef test_k_equals_range_size(a, b):\n    k = b - a\n    assert subsequences(a, b, k) == [list(range(a, b))]\n\n\n# --- k == 1 returns each element as a singleton -----------------------------\n\ndef test_k_one_returns_singletons_in_order():\n    assert subsequences(3, 8, 1) == [[3], [4], [5], [6], [7]]\n\n\n# --- Agreement with the itertools oracle ------------------------------------\n\n@pytest.mark.parametrize(\n    \"a, b, k\",\n    [\n        (0, 6, 2),\n        (0, 6, 3),\n        (1, 7, 4),\n        (-3, 4, 2),\n        (-5, 0, 3),\n        (2, 9, 5),\n        (0, 10, 1),\n        (0, 10, 9),\n    ],\n)\ndef test_matches_combinations_oracle(a, b, k):\n    assert subsequences(a, b, k) == oracle(a, b, k)\n\n\n# --- Exhaustive small grid (boundary sweep catches off-by-one bugs) ---------\n\n@pytest.mark.parametrize(\"k\", [0, 1, 2, 3, 4])\ndef test_small_grid_matches_oracle(k):\n    for a in range(-3, 4):\n        for b in range(-3, 6):\n            got = subsequences(a, b, k)\n            assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\n\n\n# --- Count matches binomial coefficient -------------------------------------\n\n@pytest.mark.parametrize(\n    \"a, b, k\",\n    [(0, 12, 6), (0, 10, 3), (3, 15, 4), (-6, 6, 5), (0, 8, 0), (0, 5, 7)],\n)\ndef test_count_matches_binomial(a, b, k):\n    n = max(b - a, 0)\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\n\n\n# --- Structural properties --------------------------------------------------\n\n@pytest.mark.parametrize(\"a, b, k\", [(0, 9, 4), (-4, 5, 3), (1, 8, 2)])\ndef test_each_sequence_is_strictly_ascending(a, b, k):\n    for seq in subsequences(a, b, k):\n        assert all(x < y for x, y in zip(seq, seq[1:])), seq\n\n\n@pytest.mark.parametrize(\"a, b, k\", [(0, 9, 4), (-4, 5, 3), (1, 8, 2)])\ndef test_each_sequence_has_length_k(a, b, k):\n    for seq in subsequences(a, b, k):\n        assert len(seq) == k\n\n\n@pytest.mark.parametrize(\"a, b, k\", [(0, 9, 4), (-4, 5, 3), (1, 8, 2)])\ndef test_elements_are_ints_within_half_open_range(a, b, k):\n    for seq in subsequences(a, b, k):\n        for x in seq:\n            assert type(x) is int\n            assert a <= x < b  # upper bound b is exclusive\n\n\n@pytest.mark.parametrize(\"a, b, k\", [(0, 9, 4), (-4, 5, 3), (1, 8, 2)])\ndef test_no_duplicate_sequences(a, b, k):\n    result = subsequences(a, b, k)\n    assert len(result) == len({tuple(s) for s in result})\n\n\n@pytest.mark.parametrize(\"a, b, k\", [(0, 9, 4), (-4, 5, 3), (1, 8, 2)])\ndef test_result_is_in_lexicographic_order(a, b, k):\n    result = subsequences(a, b, k)\n    assert result == sorted(result)\n\n\ndef test_upper_bound_is_exclusive():\n    # b itself must never appear, and b-1 must appear when k == 1.\n    assert subsequences(0, 3, 1) == [[0], [1], [2]]\n    assert all(3 not in seq for seq in subsequences(0, 3, 2))\n\n\ndef test_lower_bound_is_inclusive():\n    # a itself must appear as the first element of some sequence.\n    assert subsequences(4, 7, 1)[0] == [4]\n    assert any(seq[0] == 4 for seq in subsequences(4, 9, 3))\n\n\n# --- Return value hygiene ---------------------------------------------------\n\ndef test_returns_a_list_of_lists():\n    result = subsequences(0, 5, 2)\n    assert isinstance(result, list)\n    assert all(isinstance(seq, list) for seq in result)\n\n\ndef test_repeated_calls_are_independent():\n    # Mutating a previous result must not affect later calls.\n    first = subsequences(1, 5, 3)\n    first.append([99])\n    first[0].append(99)\n    second = subsequences(1, 5, 3)\n    assert second == [\n        [1, 2, 3],\n        [1, 2, 4],\n        [1, 3, 4],\n        [2, 3, 4],\n    ]\n\n\n# --- Error conditions -------------------------------------------------------\n\ndef test_float_upper_bound_raises_type_error():\n    with pytest.raises(TypeError):\n        subsequences(0, 5.0, 1)\n\n\ndef test_float_k_raises_type_error():\n    with pytest.raises(TypeError):\n        subsequences(0, 5, 1.0)\n\n\ndef test_none_upper_bound_raises_type_error():\n    with pytest.raises(TypeError):\n        subsequences(0, None, 1)\n\n\ndef test_string_k_raises_type_error():\n    with pytest.raises(TypeError):\n        subsequences(0, 5, \"2\")\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1255,
+    "output_tokens": 6578,
+    "cost_usd": 0.0033800099999999997,
+    "duration_seconds": 30.859999999999673,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_exact_values",
+      "test_empty_result",
+      "test_k_zero_returns_single_empty_sequence",
+      "test_k_equals_range_size",
+      "test_k_one_returns_singletons_in_order",
+      "test_matches_combinations_oracle",
+      "test_small_grid_matches_oracle",
+      "test_count_matches_binomial",
+      "test_each_sequence_is_strictly_ascending",
+      "test_each_sequence_has_length_k",
+      "test_elements_are_ints_within_half_open_range",
+      "test_no_duplicate_sequences",
+      "test_result_is_in_lexicographic_order",
+      "test_upper_bound_is_exclusive",
+      "test_lower_bound_is_inclusive",
+      "test_returns_a_list_of_lists",
+      "test_repeated_calls_are_independent",
+      "test_float_upper_bound_raises_type_error",
+      "test_float_k_raises_type_error",
+      "test_none_upper_bound_raises_type_error",
+      "test_string_k_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-3-2-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-4-1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-4-4-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[1-5-4-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[-2-1-2-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[-1-2-1-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-0-0-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[7-7-0-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[0-4-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[1-3-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[1-3-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[0-0-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[0-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[5--3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[10-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[-4-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[0-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[0-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[-3-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[10-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_one_returns_singletons_in_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-6-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-6-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[1-7-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[-3-4-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[-5-0-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[2-9-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-10-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-12-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[3-15-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[-6-6-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-8-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-5-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_upper_bound_is_exclusive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lower_bound_is_inclusive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_a_list_of_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_upper_bound_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_k_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_upper_bound_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_k_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.9219999999995707,
+    "sandbox_error": null,
+    "log_tail": "..................................................................       [100%]\n66 passed in 0.16s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "failed",
+        "message": "test_generated.py:17: in test_spec_example\n    assert subsequences(a=1, b=5, k=3) == [\nE   assert [] == [[1, 2, 3], [...4], [2, 3, 4]]\nE     \nE     Right contains 4 more items, first extra item: [1, 2, 3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-3-2-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[0, 1], [0, 2], [1, 2]]\nE     \nE     Right contains 3 more items, first extra item: [0, 1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-4-1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[0], [1], [2], [3]]\nE     \nE     Right contains 4 more items, first extra item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-4-4-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[0, 1, 2, 3]]\nE     \nE     Right contains one more item: [0, 1, 2, 3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[1-5-4-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[1, 2, 3, 4]]\nE     \nE     Right contains one more item: [1, 2, 3, 4]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[-2-1-2-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[-2, -1], [-2, 0], [-1, 0]]\nE     \nE     Right contains 3 more items, first extra item: [-2, -1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[-1-2-1-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[-1], [0], [1]]\nE     \nE     Right contains 3 more items, first extra item: [-1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[0-0-0-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_values[7-7-0-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_exact_values\n    assert subsequences(a, b, k) == expected\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[0-4-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[1-3-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[1-3-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_result[0-0-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[0-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_k_zero_returns_single_empty_sequence\n    assert subsequences(a, b, 0) == [[]]\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[5--3]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_k_zero_returns_single_empty_sequence\n    assert subsequences(a, b, 0) == [[]]\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[10-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_k_zero_returns_single_empty_sequence\n    assert subsequences(a, b, 0) == [[]]\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_returns_single_empty_sequence[-4-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_k_zero_returns_single_empty_sequence\n    assert subsequences(a, b, 0) == [[]]\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[0-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_k_equals_range_size\n    assert subsequences(a, b, k) == [list(range(a, b))]\nE   assert [] == [[0]]\nE     \nE     Right contains one more item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[0-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_k_equals_range_size\n    assert subsequences(a, b, k) == [list(range(a, b))]\nE   assert [] == [[0, 1, 2, 3, 4]]\nE     \nE     Right contains one more item: [0, 1, 2, 3, 4]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[-3-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_k_equals_range_size\n    assert subsequences(a, b, k) == [list(range(a, b))]\nE   assert [] == [[-3, -2, -1]]\nE     \nE     Right contains one more item: [-3, -2, -1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equals_range_size[10-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_k_equals_range_size\n    assert subsequences(a, b, k) == [list(range(a, b))]\nE   assert [] == [[10, 11, 12]]\nE     \nE     Right contains one more item: [10, 11, 12]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_one_returns_singletons_in_order",
+        "outcome": "failed",
+        "message": "test_generated.py:79: in test_k_one_returns_singletons_in_order\n    assert subsequences(3, 8, 1) == [[3], [4], [5], [6], [7]]\nE   assert [] == [[3], [4], [5], [6], [7]]\nE     \nE     Right contains 5 more items, first extra item: [3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-6-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[0, 1], [0, ..., [1, 2], ...]\nE     \nE     Right contains 15 more items, first extra item: [0, 1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-6-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[0, 1, 2], [...0, 2, 4], ...]\nE     \nE     Right contains 20 more items, first extra item: [0, 1, 2]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[1-7-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[1, 2, 3, 4]...2, 5, 6], ...]\nE     \nE     Right contains 15 more items, first extra item: [1, 2, 3, 4]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[-3-4-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[-3, -2], [-... [-3, 3], ...]\nE     \nE     Right contains 21 more items, first extra item: [-3, -2]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[-5-0-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[-5, -4, -3]... -2, -1], ...]\nE     \nE     Right contains 10 more items, first extra item: [-5, -4, -3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[2-9-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[2, 3, 4, 5,...4, 7, 8], ...]\nE     \nE     Right contains 21 more items, first extra item: [2, 3, 4, 5, 6]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-10-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[0], [1], [2...[4], [5], ...]\nE     \nE     Right contains 10 more items, first extra item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_combinations_oracle[0-10-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_matches_combinations_oracle\n    assert subsequences(a, b, k) == oracle(a, b, k)\nE   assert [] == [[0, 1, 2, 3,... 6, ...], ...]\nE     \nE     Right contains 10 more items, first extra item: [0, 1, 2, 3, 4, 5, ...]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_small_grid_matches_oracle\n    assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\nE   AssertionError: mismatch for a=-3, b=-3, k=0\nE   assert [] == [[]]\nE     \nE     Right contains one more item: []\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_small_grid_matches_oracle\n    assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\nE   AssertionError: mismatch for a=-3, b=-2, k=1\nE   assert [] == [[-3]]\nE     \nE     Right contains one more item: [-3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_small_grid_matches_oracle\n    assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\nE   AssertionError: mismatch for a=-3, b=-1, k=2\nE   assert [] == [[-3, -2]]\nE     \nE     Right contains one more item: [-3, -2]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_small_grid_matches_oracle\n    assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\nE   AssertionError: mismatch for a=-3, b=0, k=3\nE   assert [] == [[-3, -2, -1]]\nE     \nE     Right contains one more item: [-3, -2, -1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_grid_matches_oracle[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_small_grid_matches_oracle\n    assert got == oracle(a, b, k), f\"mismatch for a={a}, b={b}, k={k}\"\nE   AssertionError: mismatch for a=-3, b=1, k=4\nE   assert [] == [[-3, -2, -1, 0]]\nE     \nE     Right contains one more item: [-3, -2, -1, 0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-12-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_count_matches_binomial\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\nE   assert 0 == 924\nE    +  where 0 = len([])\nE    +    where [] = subsequences(0, 12, 6)\nE    +  and   924 = <built-in function comb>(12, 6)\nE    +    where <built-in function comb> = math.comb"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-10-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_count_matches_binomial\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\nE   assert 0 == 120\nE    +  where 0 = len([])\nE    +    where [] = subsequences(0, 10, 3)\nE    +  and   120 = <built-in function comb>(10, 3)\nE    +    where <built-in function comb> = math.comb"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[3-15-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_count_matches_binomial\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\nE   assert 0 == 495\nE    +  where 0 = len([])\nE    +    where [] = subsequences(3, 15, 4)\nE    +  and   495 = <built-in function comb>(12, 4)\nE    +    where <built-in function comb> = math.comb"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[-6-6-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_count_matches_binomial\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\nE   assert 0 == 792\nE    +  where 0 = len([])\nE    +    where [] = subsequences(-6, 6, 5)\nE    +  and   792 = <built-in function comb>(12, 5)\nE    +    where <built-in function comb> = math.comb"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-8-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_count_matches_binomial\n    assert len(subsequences(a, b, k)) == math.comb(n, k)\nE   assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = subsequences(0, 8, 0)\nE    +  and   1 = <built-in function comb>(8, 0)\nE    +    where <built-in function comb> = math.comb"
+      },
+      {
+        "nodeid": "test_generated.py::test_count_matches_binomial[0-5-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_is_strictly_ascending[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_sequence_has_length_k[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_are_ints_within_half_open_range[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_sequences[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[0-9-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[-4-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_in_lexicographic_order[1-8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_upper_bound_is_exclusive",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_upper_bound_is_exclusive\n    assert subsequences(0, 3, 1) == [[0], [1], [2]]\nE   assert [] == [[0], [1], [2]]\nE     \nE     Right contains 3 more items, first extra item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_lower_bound_is_inclusive",
+        "outcome": "failed",
+        "message": "test_generated.py:164: in test_lower_bound_is_inclusive\n    assert subsequences(4, 7, 1)[0] == [4]\nE   IndexError: list index out of range"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_a_list_of_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:182: in test_repeated_calls_are_independent\n    assert second == [\nE   assert [] == [[1, 2, 3], [...4], [2, 3, 4]]\nE     \nE     Right contains 4 more items, first extra item: [1, 2, 3]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_upper_bound_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_k_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_upper_bound_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_k_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.936999999999898,
+    "sandbox_error": null,
+    "log_tail": "erated.py::test_exact_values[0-4-1-expected1] - assert [] == [...\nFAILED test_generated.py::test_exact_values[0-4-4-expected2] - assert [] == [...\nFAILED test_generated.py::test_exact_values[1-5-4-expected3] - assert [] == [...\nFAILED test_generated.py::test_exact_values[-2-1-2-expected4] - assert [] == ...\nFAILED test_generated.py::test_exact_values[-1-2-1-expected5] - assert [] == ...\nFAILED test_generated.py::test_exact_values[0-0-0-expected6] - assert [] == [[]]\nFAILED test_generated.py::test_exact_values[7-7-0-expected7] - assert [] == [[]]\nFAILED test_generated.py::test_k_zero_returns_single_empty_sequence[0-0] - as...\nFAILED test_generated.py::test_k_zero_returns_single_empty_sequence[5--3] - a...\nFAILED test_generated.py::test_k_zero_returns_single_empty_sequence[10-2] - a...\nFAILED test_generated.py::test_k_zero_returns_single_empty_sequence[-4-4] - a...\nFAILED test_generated.py::test_k_equals_range_size[0-1] - assert [] == [[0]]\nFAILED test_generated.py::test_k_equals_range_size[0-5] - assert [] == [[0, 1...\nFAILED test_generated.py::test_k_equals_range_size[-3-0] - assert [] == [[-3,...\nFAILED test_generated.py::test_k_equals_range_size[10-13] - assert [] == [[10...\nFAILED test_generated.py::test_k_one_returns_singletons_in_order - assert [] ...\nFAILED test_generated.py::test_matches_combinations_oracle[0-6-2] - assert []...\nFAILED test_generated.py::test_matches_combinations_oracle[0-6-3] - assert []...\nFAILED test_generated.py::test_matches_combinations_oracle[1-7-4] - assert []...\nFAILED test_generated.py::test_matches_combinations_oracle[-3-4-2] - assert [...\nFAILED test_generated.py::test_matches_combinations_oracle[-5-0-3] - assert [...\nFAILED test_generated.py::test_matches_combinations_oracle[2-9-5] - assert []...\nFAILED test_generated.py::test_matches_combinations_oracle[0-10-1] - assert [...\nFAILED test_generated.py::test_matches_combinations_oracle[0-10-9] - assert [...\nFAILED test_generated.py::test_small_grid_matches_oracle[0] - AssertionError:...\nFAILED test_generated.py::test_small_grid_matches_oracle[1] - AssertionError:...\nFAILED test_generated.py::test_small_grid_matches_oracle[2] - AssertionError:...\nFAILED test_generated.py::test_small_grid_matches_oracle[3] - AssertionError:...\nFAILED test_generated.py::test_small_grid_matches_oracle[4] - AssertionError:...\nFAILED test_generated.py::test_count_matches_binomial[0-12-6] - assert 0 == 924\nFAILED test_generated.py::test_count_matches_binomial[0-10-3] - assert 0 == 120\nFAILED test_generated.py::test_count_matches_binomial[3-15-4] - assert 0 == 495\nFAILED test_generated.py::test_count_matches_binomial[-6-6-5] - assert 0 == 792\nFAILED test_generated.py::test_count_matches_binomial[0-8-0] - assert 0 == 1\nFAILED test_generated.py::test_upper_bound_is_exclusive - assert [] == [[0], ...\nFAILED test_generated.py::test_lower_bound_is_inclusive - IndexError: list in...\nFAILED test_generated.py::test_repeated_calls_are_independent - assert [] == ...\n39 failed, 27 passed in 0.73s\n"
+  }
+}

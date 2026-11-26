@@ -1,0 +1,1363 @@
+{
+  "prompt": "Write a pytest test file for the Python module `minimum_spanning_tree`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from minimum_spanning_tree import minimum_spanning_tree`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nMinimum Spanning Tree\n\n\nKruskal's algorithm implementation.\n\nInput:\n    weight_by_edge: A dict of the form {(u, v): weight} for every undirected graph edge {u, v}\n\nPrecondition:\n    The input graph is connected\n\nOutput:\n    A set of edges that connects all the vertices of the input graph and has the least possible total weight.\n\nExample:\n    >>> minimum_spanning_tree({\n    ...     (1, 2): 10,\n    ...     (2, 3): 15,\n    ...     (3, 4): 10,\n    ...     (1, 4): 10\n    ... })\n    {(1, 2), (3, 4), (1, 4)}\n\n## Source of `minimum_spanning_tree.py` (line numbers for reference)\n   1 | \n   2 | def minimum_spanning_tree(weight_by_edge):\n   3 |     group_by_node = {}\n   4 |     mst_edges = set()\n   5 | \n   6 |     for edge in sorted(weight_by_edge, key=weight_by_edge.__getitem__):\n   7 |         u, v = edge\n   8 |         if group_by_node.setdefault(u, {u}) != group_by_node.setdefault(v, {v}):\n   9 |             mst_edges.add(edge)\n  10 |             group_by_node[u].update(group_by_node[v])\n  11 |             for node in group_by_node[v]:\n  12 |                 group_by_node[node] = group_by_node[u]\n  13 | \n  14 |     return mst_edges\n  15 |\n\n## Static analysis\n- def minimum_spanning_tree(weight_by_edge) (lines 2-14): 1 branch point(s); 2 loop(s)\n\n## Your previous test file\n```python\nimport heapq\nimport itertools\nimport random\n\nimport pytest\n\nfrom minimum_spanning_tree import minimum_spanning_tree\n\n\n# ---------------------------------------------------------------------------\n# Helpers (independent oracles used to verify the implementation's output)\n# ---------------------------------------------------------------------------\n\ndef _vertices(weight_by_edge):\n    return {v for edge in weight_by_edge for v in edge}\n\n\ndef _is_spanning_tree(weight_by_edge, edges):\n    \"\"\"True iff `edges` is a spanning tree over the vertices of the graph.\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if not vertices:\n        return len(edges) == 0\n    if len(edges) != len(vertices) - 1:\n        return False\n    parent = {v: v for v in vertices}\n\n    def find(x):\n        while parent[x] != x:\n            x = parent[x]\n        return x\n\n    for u, v in edges:\n        ru, rv = find(u), find(v)\n        if ru == rv:  # cycle (or self-loop)\n            return False\n        parent[ru] = rv\n    return True  # n-1 acyclic edges over n vertices => spanning tree\n\n\ndef _total_weight(weight_by_edge, edges):\n    return sum(weight_by_edge[e] for e in edges)\n\n\ndef _brute_force_min_weight(weight_by_edge):\n    \"\"\"Exhaustively find the minimum total weight of any spanning tree.\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if len(vertices) <= 1:\n        return 0\n    edges = list(weight_by_edge)\n    best = None\n    for combo in itertools.combinations(edges, len(vertices) - 1):\n        if _is_spanning_tree(weight_by_edge, combo):\n            weight = _total_weight(weight_by_edge, combo)\n            if best is None or weight < best:\n                best = weight\n    assert best is not None, \"reference graph must be connected\"\n    return best\n\n\ndef _prim_min_weight(weight_by_edge):\n    \"\"\"Reference MST weight via Prim's algorithm (independent of Kruskal).\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if not vertices:\n        return 0\n    adj = {v: [] for v in vertices}\n    for (u, v), w in weight_by_edge.items():\n        if u != v:\n            adj[u].append((w, v))\n            adj[v].append((w, u))\n    start = min(vertices)\n    seen = {start}\n    heap = list(adj[start])\n    heapq.heapify(heap)\n    total = 0\n    while heap and len(seen) < len(vertices):\n        w, v = heapq.heappop(heap)\n        if v in seen:\n            continue\n        seen.add(v)\n        total += w\n        for item in adj[v]:\n            if item[1] not in seen:\n                heapq.heappush(heap, item)\n    assert len(seen) == len(vertices), \"reference graph must be connected\"\n    return total\n\n\ndef _random_connected_graph(seed, n, extra_prob, max_weight):\n    \"\"\"Deterministic random connected undirected graph on n shuffled labels.\"\"\"\n    rng = random.Random(seed)\n    labels = list(range(n))\n    rng.shuffle(labels)\n    graph = {}\n    used = set()\n\n    def add(a, b):\n        pair = frozenset((a, b))\n        if a == b or pair in used:\n            return\n        used.add(pair)\n        edge = (a, b) if rng.random() < 0.5 else (b, a)\n        graph[edge] = rng.randint(1, max_weight)\n\n    for i in range(1, n):  # random spanning tree guarantees connectivity\n        add(labels[i], labels[rng.randrange(i)])\n    for i in range(n):\n        for j in range(i + 1, n):\n            if rng.random() < extra_prob:\n                add(labels[i], labels[j])\n    return graph\n\n\n# ---------------------------------------------------------------------------\n# Normal cases\n# ---------------------------------------------------------------------------\n\ndef test_spec_example_exact_result():\n    graph = {(1, 2): 10, (2, 3): 15, (3, 4): 10, (1, 4): 10}\n    assert minimum_spanning_tree(graph) == {(1, 2), (3, 4), (1, 4)}\n\n\ndef test_triangle_drops_heaviest_edge():\n    graph = {(1, 2): 1, (2, 3): 2, (1, 3): 3}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\n\n\ndef test_path_graph_keeps_all_edges():\n    graph = {(1, 2): 7, (2, 3): 1, (3, 4): 4}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\n\n\ndef test_heavy_bridge_is_kept_when_only_option():\n    graph = {(1, 2): 1, (2, 3): 1, (3, 4): 100, (4, 5): 1, (3, 5): 2}\n    result = minimum_spanning_tree(graph)\n    assert (3, 4) in result\n    assert _total_weight(graph, result) == 1 + 1 + 100 + 1\n\n\ndef test_negative_weights_are_minimized_correctly():\n    graph = {(1, 2): -5, (2, 3): -1, (1, 3): -10}\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\n\n\ndef test_zero_weights():\n    graph = {(1, 2): 0, (2, 3): 0, (1, 3): 0, (3, 4): 0}\n    result = minimum_spanning_tree(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 0\n\n\ndef test_float_weights():\n    graph = {(1, 2): 0.5, (2, 3): 0.25, (1, 3): 0.75}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\n\n\ndef test_very_large_integer_weights():\n    big = 10 ** 18\n    graph = {(1, 2): big, (2, 3): big + 1, (1, 3): big - 1}\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\n\n\ndef test_string_vertices_exact_result():\n    graph = {(\"a\", \"b\"): 1, (\"b\", \"c\"): 2, (\"a\", \"c\"): 0}\n    assert minimum_spanning_tree(graph) == {(\"a\", \"c\"), (\"a\", \"b\")}\n\n\ndef test_mixed_type_vertices_exact_result():\n    graph = {(1, \"x\"): 1, (\"x\", 2): 2, (1, 2): 3}\n    assert minimum_spanning_tree(graph) == {(1, \"x\"), (\"x\", 2)}\n\n\ndef test_tuple_vertices_grid_unit_weights():\n    nodes = [(0, 0), (0, 1), (1, 0), (1, 1)]\n    graph = {\n        ((0, 0), (0, 1)): 1,\n        ((0, 0), (1, 0)): 1,\n        ((0, 1), (1, 1)): 1,\n        ((1, 0), (1, 1)): 1,\n    }\n    result = minimum_spanning_tree(graph)\n    assert len(result) == len(nodes) - 1\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 3\n\n\ndef test_returned_edges_preserve_input_orientation():\n    graph = {(2, 1): 1, (3, 2): 2}\n    assert minimum_spanning_tree(graph) == {(2, 1), (3, 2)}\n\n\ndef test_returned_type_is_set():\n    result = minimum_spanning_tree({(1, 2): 1})\n    assert isinstance(result, set)\n\n\n# ---------------------------------------------------------------------------\n# Edge and boundary cases\n# ---------------------------------------------------------------------------\n\ndef test_empty_graph_returns_empty_set():\n    result = minimum_spanning_tree({})\n    assert result == set()\n    assert isinstance(result, set)\n\n\ndef test_single_edge_is_returned():\n    assert minimum_spanning_tree({(1, 2): 42}) == {(1, 2)}\n\n\ndef test_single_self_loop_yields_empty_tree():\n    assert minimum_spanning_tree({(1, 1): 3}) == set()\n\n\ndef test_self_loop_is_never_selected_even_if_lightest():\n    graph = {(1, 1): -100, (1, 2): 5}\n    assert minimum_spanning_tree(graph) == {(1, 2)}\n\n\n@pytest.mark.parametrize(\"n\", [3, 4, 5, 6, 7, 8])\ndef test_equal_weight_cycle_yields_spanning_tree(n):\n    graph = {(i, (i + 1) % n): 5 for i in range(n)}\n    result = minimum_spanning_tree(graph)\n    assert len(result) == n - 1\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 5, 10, 50])\ndef test_complete_graph_equal_weights_has_n_minus_one_edges(n):\n    graph = {}\n    for i in range(n):\n        for j in range(i + 1, n):\n            graph[(i, j)] = 1\n    result = minimum_spanning_tree(graph)\n    assert len(result) == n - 1\n    assert _is_spanning_tree(graph, result)\n\n\ndef test_heavier_edge_skipped_inside_cycle_exact():\n    graph = {(1, 2): 1, (2, 3): 1, (3, 4): 1, (4, 1): 9}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\n\n\ndef test_extreme_negative_and_positive_mix():\n    graph = {(1, 2): -2**40, (2, 3): 2**40, (1, 3): 0}\n    assert minimum_spanning_tree(graph) == {(1, 2), (1, 3)}\n\n\ndef test_tie_weights_still_produce_minimum_total():\n    graph = {(1, 2): 2, (2, 3): 2, (3, 4): 2, (4, 1): 2, (1, 3): 2}\n    result = minimum_spanning_tree(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 6\n\n\n# ---------------------------------------------------------------------------\n# Behavioral properties\n# ---------------------------------------------------------------------------\n\ndef test_input_dict_is_not_mutated():\n    graph = {(1, 2): 10, (2, 3): 15, (3, 4): 10, (1, 4): 10}\n    snapshot = dict(graph)\n    minimum_spanning_tree(graph)\n    assert graph == snapshot\n\n\ndef test_each_call_returns_fresh_set():\n    graph = {(1, 2): 1, (2, 3): 2}\n    first = minimum_spanning_tree(graph)\n    second = minimum_spanning_tree(graph)\n    assert first == second\n    assert first is not second\n    first.add((9, 9))\n    assert (9, 9) not in minimum_spanning_tree(graph)\n\n\n@pytest.mark.parametrize(\"shuffle_seed\", range(8))\ndef test_distinct_weights_result_independent_of_insertion_order(shuffle_seed):\n    base = _random_connected_graph(seed=123, n=12, extra_prob=0.3, max_weight=10**6)\n    rng = random.Random(shuffle_seed)\n    distinct = rng.sample(range(1, 10**6), len(base))\n    graph = {edge: w for edge, w in zip(base, distinct)}\n\n    items = list(graph.items())\n    rng.shuffle(items)\n    permuted = dict(items)\n\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\n\n\n# ---------------------------------------------------------------------------\n# Correctness against independent oracles\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"seed\", range(60))\ndef test_matches_brute_force_on_small_random_graphs(seed):\n    n = 2 + seed % 5  # 2..6 vertices\n    graph = _random_connected_graph(seed, n=n, extra_prob=0.5, max_weight=5)\n    result = minimum_spanning_tree(graph)\n    assert isinstance(result, set)\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == _brute_force_min_weight(graph)\n\n\n@pytest.mark.parametrize(\"seed\", range(20))\ndef test_matches_prim_on_larger_random_graphs(seed):\n    n = 10 + 2 * seed  # 10..48 vertices\n    graph = _random_connected_graph(seed, n=n, extra_prob=0.15, max_weight=1000)\n    result = minimum_spanning_tree(graph)\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == _prim_min_weight(graph)\n\n\ndef test_path_with_random_weights_returns_every_edge():\n    n = 1000\n    rng = random.Random(7)\n    graph = {(i, i + 1): rng.randint(-10**6, 10**6) for i in range(n - 1)}\n    result = minimum_spanning_tree(graph)\n    assert result == set(graph)\n    assert len(result) == n - 1\n\n\ndef test_star_graph_returns_every_edge():\n    graph = {(0, i): i for i in range(1, 200)}\n    assert minimum_spanning_tree(graph) == set(graph)\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_three_element_key_raises_value_error():\n    with pytest.raises(ValueError):\n        minimum_spanning_tree({(1, 2, 3): 1})\n\n\ndef test_scalar_key_raises_type_error():\n    with pytest.raises(TypeError):\n        minimum_spanning_tree({5: 1})\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        minimum_spanning_tree(None)\n\n\ndef test_incomparable_weights_raise_type_error():\n    with pytest.raises(TypeError):\n        minimum_spanning_tree({(1, 2): None, (2, 3): 1})\n```\n\n## Execution feedback\nThe previous file was run against the implementation above, which is assumed to be correct. A test that fails or errors on it has a wrong expectation or misuses the API: fix it or remove it. Keep the tests that pass. Then add tests that exercise the uncovered lines and branches listed below.\n\nResults: 125 of 127 tests passed.\n\n- test_generated.py::test_heavy_bridge_is_kept_when_only_option: FAILED\ntest_generated.py:135: in test_heavy_bridge_is_kept_when_only_option\n    assert (3, 4) in result\nE   assert (3, 4) in {(1, 2), (2, 3), (3, 5), (4, 5)}\n\n- test_generated.py::test_none_input_raises_type_error: FAILED\ntest_generated.py:346: in test_none_input_raises_type_error\n    minimum_spanning_tree(None)\nminimum_spanning_tree.py:6: in minimum_spanning_tree\n    for edge in sorted(weight_by_edge, key=weight_by_edge.__getitem__):\nE   AttributeError: 'NoneType' object has no attribute '__getitem__'. Did you mean: '__getstate__'?\n\nCoverage of the passing tests: 100% of lines, 100% of branches.\n\nReturn the complete revised test file.",
+  "response": {
+    "text": "```python\nimport heapq\nimport itertools\nimport random\n\nimport pytest\n\nfrom minimum_spanning_tree import minimum_spanning_tree\n\n\n# ---------------------------------------------------------------------------\n# Helpers (independent oracles used to verify the implementation's output)\n# ---------------------------------------------------------------------------\n\ndef _vertices(weight_by_edge):\n    return {v for edge in weight_by_edge for v in edge}\n\n\ndef _is_spanning_tree(weight_by_edge, edges):\n    \"\"\"True iff `edges` is a spanning tree over the vertices of the graph.\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if not vertices:\n        return len(edges) == 0\n    if len(edges) != len(vertices) - 1:\n        return False\n    parent = {v: v for v in vertices}\n\n    def find(x):\n        while parent[x] != x:\n            x = parent[x]\n        return x\n\n    for u, v in edges:\n        ru, rv = find(u), find(v)\n        if ru == rv:  # cycle (or self-loop)\n            return False\n        parent[ru] = rv\n    return True  # n-1 acyclic edges over n vertices => spanning tree\n\n\ndef _total_weight(weight_by_edge, edges):\n    return sum(weight_by_edge[e] for e in edges)\n\n\ndef _brute_force_min_weight(weight_by_edge):\n    \"\"\"Exhaustively find the minimum total weight of any spanning tree.\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if len(vertices) <= 1:\n        return 0\n    edges = list(weight_by_edge)\n    best = None\n    for combo in itertools.combinations(edges, len(vertices) - 1):\n        if _is_spanning_tree(weight_by_edge, combo):\n            weight = _total_weight(weight_by_edge, combo)\n            if best is None or weight < best:\n                best = weight\n    assert best is not None, \"reference graph must be connected\"\n    return best\n\n\ndef _prim_min_weight(weight_by_edge):\n    \"\"\"Reference MST weight via Prim's algorithm (independent of Kruskal).\"\"\"\n    vertices = _vertices(weight_by_edge)\n    if not vertices:\n        return 0\n    adj = {v: [] for v in vertices}\n    for (u, v), w in weight_by_edge.items():\n        if u != v:\n            adj[u].append((w, v))\n            adj[v].append((w, u))\n    start = min(vertices)\n    seen = {start}\n    heap = list(adj[start])\n    heapq.heapify(heap)\n    total = 0\n    while heap and len(seen) < len(vertices):\n        w, v = heapq.heappop(heap)\n        if v in seen:\n            continue\n        seen.add(v)\n        total += w\n        for item in adj[v]:\n            if item[1] not in seen:\n                heapq.heappush(heap, item)\n    assert len(seen) == len(vertices), \"reference graph must be connected\"\n    return total\n\n\ndef _random_connected_graph(seed, n, extra_prob, max_weight):\n    \"\"\"Deterministic random connected undirected graph on n shuffled labels.\"\"\"\n    rng = random.Random(seed)\n    labels = list(range(n))\n    rng.shuffle(labels)\n    graph = {}\n    used = set()\n\n    def add(a, b):\n        pair = frozenset((a, b))\n        if a == b or pair in used:\n            return\n        used.add(pair)\n        edge = (a, b) if rng.random() < 0.5 else (b, a)\n        graph[edge] = rng.randint(1, max_weight)\n\n    for i in range(1, n):  # random spanning tree guarantees connectivity\n        add(labels[i], labels[rng.randrange(i)])\n    for i in range(n):\n        for j in range(i + 1, n):\n            if rng.random() < extra_prob:\n                add(labels[i], labels[j])\n    return graph\n\n\n# ---------------------------------------------------------------------------\n# Normal cases\n# ---------------------------------------------------------------------------\n\ndef test_spec_example_exact_result():\n    graph = {(1, 2): 10, (2, 3): 15, (3, 4): 10, (1, 4): 10}\n    assert minimum_spanning_tree(graph) == {(1, 2), (3, 4), (1, 4)}\n\n\ndef test_triangle_drops_heaviest_edge():\n    graph = {(1, 2): 1, (2, 3): 2, (1, 3): 3}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\n\n\ndef test_path_graph_keeps_all_edges():\n    graph = {(1, 2): 7, (2, 3): 1, (3, 4): 4}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\n\n\ndef test_heavy_bridge_is_kept_when_only_option():\n    graph = {(1, 2): 1, (2, 3): 1, (3, 4): 100}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\n\n\ndef test_heavy_edge_avoided_when_cheaper_route_exists():\n    graph = {(1, 2): 1, (2, 3): 1, (3, 4): 100, (4, 5): 1, (3, 5): 2}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (4, 5), (3, 5)}\n\n\ndef test_negative_weights_are_minimized_correctly():\n    graph = {(1, 2): -5, (2, 3): -1, (1, 3): -10}\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\n\n\ndef test_zero_weights():\n    graph = {(1, 2): 0, (2, 3): 0, (1, 3): 0, (3, 4): 0}\n    result = minimum_spanning_tree(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 0\n\n\ndef test_float_weights():\n    graph = {(1, 2): 0.5, (2, 3): 0.25, (1, 3): 0.75}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\n\n\ndef test_very_large_integer_weights():\n    big = 10 ** 18\n    graph = {(1, 2): big, (2, 3): big + 1, (1, 3): big - 1}\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\n\n\ndef test_string_vertices_exact_result():\n    graph = {(\"a\", \"b\"): 1, (\"b\", \"c\"): 2, (\"a\", \"c\"): 0}\n    assert minimum_spanning_tree(graph) == {(\"a\", \"c\"), (\"a\", \"b\")}\n\n\ndef test_mixed_type_vertices_exact_result():\n    graph = {(1, \"x\"): 1, (\"x\", 2): 2, (1, 2): 3}\n    assert minimum_spanning_tree(graph) == {(1, \"x\"), (\"x\", 2)}\n\n\ndef test_tuple_vertices_grid_unit_weights():\n    nodes = [(0, 0), (0, 1), (1, 0), (1, 1)]\n    graph = {\n        ((0, 0), (0, 1)): 1,\n        ((0, 0), (1, 0)): 1,\n        ((0, 1), (1, 1)): 1,\n        ((1, 0), (1, 1)): 1,\n    }\n    result = minimum_spanning_tree(graph)\n    assert len(result) == len(nodes) - 1\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 3\n\n\ndef test_returned_edges_preserve_input_orientation():\n    graph = {(2, 1): 1, (3, 2): 2}\n    assert minimum_spanning_tree(graph) == {(2, 1), (3, 2)}\n\n\ndef test_returned_type_is_set():\n    result = minimum_spanning_tree({(1, 2): 1})\n    assert isinstance(result, set)\n\n\n# ---------------------------------------------------------------------------\n# Edge and boundary cases\n# ---------------------------------------------------------------------------\n\ndef test_empty_graph_returns_empty_set():\n    result = minimum_spanning_tree({})\n    assert result == set()\n    assert isinstance(result, set)\n\n\ndef test_single_edge_is_returned():\n    assert minimum_spanning_tree({(1, 2): 42}) == {(1, 2)}\n\n\ndef test_single_self_loop_yields_empty_tree():\n    assert minimum_spanning_tree({(1, 1): 3}) == set()\n\n\ndef test_self_loop_is_never_selected_even_if_lightest():\n    graph = {(1, 1): -100, (1, 2): 5}\n    assert minimum_spanning_tree(graph) == {(1, 2)}\n\n\n@pytest.mark.parametrize(\"n\", [3, 4, 5, 6, 7, 8])\ndef test_equal_weight_cycle_yields_spanning_tree(n):\n    graph = {(i, (i + 1) % n): 5 for i in range(n)}\n    result = minimum_spanning_tree(graph)\n    assert len(result) == n - 1\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 5, 10, 50])\ndef test_complete_graph_equal_weights_has_n_minus_one_edges(n):\n    graph = {}\n    for i in range(n):\n        for j in range(i + 1, n):\n            graph[(i, j)] = 1\n    result = minimum_spanning_tree(graph)\n    assert len(result) == n - 1\n    assert _is_spanning_tree(graph, result)\n\n\ndef test_heavier_edge_skipped_inside_cycle_exact():\n    graph = {(1, 2): 1, (2, 3): 1, (3, 4): 1, (4, 1): 9}\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\n\n\ndef test_extreme_negative_and_positive_mix():\n    graph = {(1, 2): -2**40, (2, 3): 2**40, (1, 3): 0}\n    assert minimum_spanning_tree(graph) == {(1, 2), (1, 3)}\n\n\ndef test_tie_weights_still_produce_minimum_total():\n    graph = {(1, 2): 2, (2, 3): 2, (3, 4): 2, (4, 1): 2, (1, 3): 2}\n    result = minimum_spanning_tree(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == 6\n\n\n# ---------------------------------------------------------------------------\n# Behavioral properties\n# ---------------------------------------------------------------------------\n\ndef test_input_dict_is_not_mutated():\n    graph = {(1, 2): 10, (2, 3): 15, (3, 4): 10, (1, 4): 10}\n    snapshot = dict(graph)\n    minimum_spanning_tree(graph)\n    assert graph == snapshot\n\n\ndef test_each_call_returns_fresh_set():\n    graph = {(1, 2): 1, (2, 3): 2}\n    first = minimum_spanning_tree(graph)\n    second = minimum_spanning_tree(graph)\n    assert first == second\n    assert first is not second\n    first.add((9, 9))\n    assert (9, 9) not in minimum_spanning_tree(graph)\n\n\n@pytest.mark.parametrize(\"shuffle_seed\", range(8))\ndef test_distinct_weights_result_independent_of_insertion_order(shuffle_seed):\n    base = _random_connected_graph(seed=123, n=12, extra_prob=0.3, max_weight=10**6)\n    rng = random.Random(shuffle_seed)\n    distinct = rng.sample(range(1, 10**6), len(base))\n    graph = {edge: w for edge, w in zip(base, distinct)}\n\n    items = list(graph.items())\n    rng.shuffle(items)\n    permuted = dict(items)\n\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\n\n\n# ---------------------------------------------------------------------------\n# Correctness against independent oracles\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"seed\", range(60))\ndef test_matches_brute_force_on_small_random_graphs(seed):\n    n = 2 + seed % 5  # 2..6 vertices\n    graph = _random_connected_graph(seed, n=n, extra_prob=0.5, max_weight=5)\n    result = minimum_spanning_tree(graph)\n    assert isinstance(result, set)\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == _brute_force_min_weight(graph)\n\n\n@pytest.mark.parametrize(\"seed\", range(20))\ndef test_matches_prim_on_larger_random_graphs(seed):\n    n = 10 + 2 * seed  # 10..48 vertices\n    graph = _random_connected_graph(seed, n=n, extra_prob=0.15, max_weight=1000)\n    result = minimum_spanning_tree(graph)\n    assert result <= set(graph)\n    assert _is_spanning_tree(graph, result)\n    assert _total_weight(graph, result) == _prim_min_weight(graph)\n\n\ndef test_path_with_random_weights_returns_every_edge():\n    n = 1000\n    rng = random.Random(7)\n    graph = {(i, i + 1): rng.randint(-10**6, 10**6) for i in range(n - 1)}\n    result = minimum_spanning_tree(graph)\n    assert result == set(graph)\n    assert len(result) == n - 1\n\n\ndef test_star_graph_returns_every_edge():\n    graph = {(0, i): i for i in range(1, 200)}\n    assert minimum_spanning_tree(graph) == set(graph)\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_three_element_key_raises_value_error():\n    with pytest.raises(ValueError):\n        minimum_spanning_tree({(1, 2, 3): 1})\n\n\ndef test_scalar_key_raises_type_error():\n    with pytest.raises(TypeError):\n        minimum_spanning_tree({5: 1})\n\n\ndef test_none_input_raises_attribute_error():\n    with pytest.raises(AttributeError):\n        minimum_spanning_tree(None)\n\n\ndef test_incomparable_weights_raise_type_error():\n    with pytest.raises(TypeError):\n        minimum_spanning_tree({(1, 2): None, (2, 3): 1})\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 6809,
+    "output_tokens": 5597,
+    "cost_usd": 0.0041601,
+    "duration_seconds": 18.29699999999957,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_exact_result",
+      "test_triangle_drops_heaviest_edge",
+      "test_path_graph_keeps_all_edges",
+      "test_heavy_bridge_is_kept_when_only_option",
+      "test_heavy_edge_avoided_when_cheaper_route_exists",
+      "test_negative_weights_are_minimized_correctly",
+      "test_zero_weights",
+      "test_float_weights",
+      "test_very_large_integer_weights",
+      "test_string_vertices_exact_result",
+      "test_mixed_type_vertices_exact_result",
+      "test_tuple_vertices_grid_unit_weights",
+      "test_returned_edges_preserve_input_orientation",
+      "test_returned_type_is_set",
+      "test_empty_graph_returns_empty_set",
+      "test_single_edge_is_returned",
+      "test_single_self_loop_yields_empty_tree",
+      "test_self_loop_is_never_selected_even_if_lightest",
+      "test_equal_weight_cycle_yields_spanning_tree",
+      "test_complete_graph_equal_weights_has_n_minus_one_edges",
+      "test_heavier_edge_skipped_inside_cycle_exact",
+      "test_extreme_negative_and_positive_mix",
+      "test_tie_weights_still_produce_minimum_total",
+      "test_input_dict_is_not_mutated",
+      "test_each_call_returns_fresh_set",
+      "test_distinct_weights_result_independent_of_insertion_order",
+      "test_matches_brute_force_on_small_random_graphs",
+      "test_matches_prim_on_larger_random_graphs",
+      "test_path_with_random_weights_returns_every_edge",
+      "test_star_graph_returns_every_edge",
+      "test_three_element_key_raises_value_error",
+      "test_scalar_key_raises_type_error",
+      "test_none_input_raises_attribute_error",
+      "test_incomparable_weights_raise_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_triangle_drops_heaviest_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_graph_keeps_all_edges",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_heavy_bridge_is_kept_when_only_option",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_heavy_edge_avoided_when_cheaper_route_exists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_weights_are_minimized_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_large_integer_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_vertices_exact_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_type_vertices_exact_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_vertices_grid_unit_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_edges_preserve_input_orientation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_type_is_set",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_graph_returns_empty_set",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_returned",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_self_loop_yields_empty_tree",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_is_never_selected_even_if_lightest",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_heavier_edge_skipped_inside_cycle_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_extreme_negative_and_positive_mix",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tie_weights_still_produce_minimum_total",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_set",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[49]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[51]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[52]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[56]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[57]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[58]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[59]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_with_random_weights_returns_every_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_star_graph_returns_every_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_three_element_key_raises_value_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_key_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_incomparable_weights_raise_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 4.641000000000531,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 56%]\n........................................................                 [100%]\n128 passed in 1.19s\n"
+  },
+  "coverage": {
+    "num_statements": 11,
+    "covered_lines": 11,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_result",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_spec_example_exact_result\n    assert minimum_spanning_tree(graph) == {(1, 2), (3, 4), (1, 4)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_triangle_drops_heaviest_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:124: in test_triangle_drops_heaviest_edge\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_path_graph_keeps_all_edges",
+        "outcome": "failed",
+        "message": "test_generated.py:129: in test_path_graph_keeps_all_edges\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_heavy_bridge_is_kept_when_only_option",
+        "outcome": "failed",
+        "message": "test_generated.py:134: in test_heavy_bridge_is_kept_when_only_option\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_heavy_edge_avoided_when_cheaper_route_exists",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_heavy_edge_avoided_when_cheaper_route_exists\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (4, 5), (3, 5)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_weights_are_minimized_correctly",
+        "outcome": "failed",
+        "message": "test_generated.py:144: in test_negative_weights_are_minimized_correctly\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:149: in test_zero_weights\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:156: in test_float_weights\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_large_integer_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:162: in test_very_large_integer_weights\n    assert minimum_spanning_tree(graph) == {(1, 3), (1, 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_string_vertices_exact_result",
+        "outcome": "failed",
+        "message": "test_generated.py:167: in test_string_vertices_exact_result\n    assert minimum_spanning_tree(graph) == {(\"a\", \"c\"), (\"a\", \"b\")}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_type_vertices_exact_result",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_mixed_type_vertices_exact_result\n    assert minimum_spanning_tree(graph) == {(1, \"x\"), (\"x\", 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_vertices_grid_unit_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:183: in test_tuple_vertices_grid_unit_weights\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_edges_preserve_input_orientation",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_returned_edges_preserve_input_orientation\n    assert minimum_spanning_tree(graph) == {(2, 1), (3, 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_type_is_set",
+        "outcome": "failed",
+        "message": "test_generated.py:195: in test_returned_type_is_set\n    result = minimum_spanning_tree({(1, 2): 1})\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_graph_returns_empty_set",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_returned",
+        "outcome": "failed",
+        "message": "test_generated.py:210: in test_single_edge_is_returned\n    assert minimum_spanning_tree({(1, 2): 42}) == {(1, 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_self_loop_yields_empty_tree",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_is_never_selected_even_if_lightest",
+        "outcome": "failed",
+        "message": "test_generated.py:219: in test_self_loop_is_never_selected_even_if_lightest\n    assert minimum_spanning_tree(graph) == {(1, 2)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_weight_cycle_yields_spanning_tree[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_equal_weight_cycle_yields_spanning_tree\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:237: in test_complete_graph_equal_weights_has_n_minus_one_edges\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:237: in test_complete_graph_equal_weights_has_n_minus_one_edges\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:237: in test_complete_graph_equal_weights_has_n_minus_one_edges\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:237: in test_complete_graph_equal_weights_has_n_minus_one_edges\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_complete_graph_equal_weights_has_n_minus_one_edges[50]",
+        "outcome": "failed",
+        "message": "test_generated.py:237: in test_complete_graph_equal_weights_has_n_minus_one_edges\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_heavier_edge_skipped_inside_cycle_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:244: in test_heavier_edge_skipped_inside_cycle_exact\n    assert minimum_spanning_tree(graph) == {(1, 2), (2, 3), (3, 4)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_extreme_negative_and_positive_mix",
+        "outcome": "failed",
+        "message": "test_generated.py:249: in test_extreme_negative_and_positive_mix\n    assert minimum_spanning_tree(graph) == {(1, 2), (1, 3)}\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_tie_weights_still_produce_minimum_total",
+        "outcome": "failed",
+        "message": "test_generated.py:254: in test_tie_weights_still_produce_minimum_total\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "failed",
+        "message": "test_generated.py:266: in test_input_dict_is_not_mutated\n    minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_set",
+        "outcome": "failed",
+        "message": "test_generated.py:272: in test_each_call_returns_fresh_set\n    first = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_weights_result_independent_of_insertion_order[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:291: in test_distinct_weights_result_independent_of_insertion_order\n    assert minimum_spanning_tree(permuted) == minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[18]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[19]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[21]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[22]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[23]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[24]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[25]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[26]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[27]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[28]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[29]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[30]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[31]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[32]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[33]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[34]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[35]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[36]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[37]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[38]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[39]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[40]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[41]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[42]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[43]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[44]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[45]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[46]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[47]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[48]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[49]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[50]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[51]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[52]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[53]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[54]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[55]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[56]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[57]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[58]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_small_random_graphs[59]",
+        "outcome": "failed",
+        "message": "test_generated.py:302: in test_matches_brute_force_on_small_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[18]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_prim_on_larger_random_graphs[19]",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_matches_prim_on_larger_random_graphs\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_path_with_random_weights_returns_every_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:323: in test_path_with_random_weights_returns_every_edge\n    result = minimum_spanning_tree(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_star_graph_returns_every_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:330: in test_star_graph_returns_every_edge\n    assert minimum_spanning_tree(graph) == set(graph)\nminimum_spanning_tree.py:11: in minimum_spanning_tree\n    for node in group_by_node[v]:\nE   RuntimeError: Set changed size during iteration"
+      },
+      {
+        "nodeid": "test_generated.py::test_three_element_key_raises_value_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_key_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_attribute_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_incomparable_weights_raise_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 7.875,
+    "sandbox_error": null,
+    "log_tail": "random_graphs[44]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[45]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[46]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[47]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[48]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[49]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[50]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[51]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[52]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[53]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[54]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[55]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[56]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[57]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[58]\nFAILED test_generated.py::test_matches_brute_force_on_small_random_graphs[59]\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[0] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[1] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[2] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[3] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[4] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[5] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[6] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[7] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[8] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[9] - Runt...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[10] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[11] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[12] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[13] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[14] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[15] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[16] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[17] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[18] - Run...\nFAILED test_generated.py::test_matches_prim_on_larger_random_graphs[19] - Run...\nFAILED test_generated.py::test_path_with_random_weights_returns_every_edge - ...\nFAILED test_generated.py::test_star_graph_returns_every_edge - RuntimeError: ...\n122 failed, 6 passed in 5.58s\n"
+  }
+}

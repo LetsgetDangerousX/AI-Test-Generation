@@ -1,0 +1,2759 @@
+{
+  "prompt": "Write a pytest test file for the Python module `bitcount`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from bitcount import bitcount`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nBitcount\nbitcount\n\n\nInput:\n    n: a nonnegative int\n\nOutput:\n    The number of 1-bits in the binary encoding of n\n\nExamples:\n    >>> bitcount(127)\n    7\n    >>> bitcount(128)\n    1\n\n## Source of `bitcount.py` (line numbers for reference)\n   1 | \n   2 | def bitcount(n):\n   3 |     count = 0\n   4 |     while n:\n   5 |         n &= n - 1\n   6 |         count += 1\n   7 |     return count\n\n## Static analysis\n- def bitcount(n) (lines 2-7): 0 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport pytest\nfrom bitcount import bitcount\n\n\n# Spec examples\ndef test_spec_example_127():\n    assert bitcount(127) == 7\n\n\ndef test_spec_example_128():\n    assert bitcount(128) == 1\n\n\n# Zero edge case\ndef test_zero_returns_zero():\n    assert bitcount(0) == 0\n\n\n# Powers of two have exactly one bit set\n@pytest.mark.parametrize(\"exp\", list(range(0, 64)))\ndef test_powers_of_two_have_one_bit(exp):\n    assert bitcount(1 << exp) == 1\n\n\n# Small known values\n@pytest.mark.parametrize(\n    \"n, expected\",\n    [\n        (1, 1),\n        (2, 1),\n        (3, 2),\n        (4, 1),\n        (5, 2),\n        (6, 2),\n        (7, 3),\n        (8, 1),\n        (9, 2),\n        (10, 2),\n        (11, 3),\n        (12, 2),\n        (13, 3),\n        (14, 3),\n        (15, 4),\n        (16, 1),\n        (17, 2),\n        (21, 3),\n        (31, 5),\n        (32, 1),\n        (63, 6),\n        (64, 1),\n        (85, 4),    # 0b1010101\n        (170, 4),   # 0b10101010\n        (255, 8),\n        (256, 1),\n        (511, 9),\n        (1023, 10),\n    ],\n)\ndef test_known_values(n, expected):\n    assert bitcount(n) == expected\n\n\n# Values of the form 2^k - 1 have exactly k one-bits\n@pytest.mark.parametrize(\"k\", list(range(1, 65)))\ndef test_all_ones_mask(k):\n    assert bitcount((1 << k) - 1) == k\n\n\n# Boundary values around powers of two\n@pytest.mark.parametrize(\n    \"exp, expected\",\n    [\n        (1, 1),   # 2 -> 10\n        (2, 2),   # 3 -> 11 ... checked below via explicit values\n    ],\n)\ndef test_boundary_placeholder(exp, expected):\n    # Sanity check that 2^exp - 1 has exp bits set\n    assert bitcount((1 << exp) - 1) == exp\n\n\n@pytest.mark.parametrize(\"k\", list(range(1, 40)))\ndef test_power_of_two_minus_one_boundary(k):\n    assert bitcount((1 << k) - 1) == k\n    assert bitcount(1 << k) == 1\n\n\n# Large values\ndef test_large_value_all_ones_64_bits():\n    assert bitcount((1 << 64) - 1) == 64\n\n\ndef test_large_value_beyond_64_bits():\n    n = (1 << 100) | (1 << 50) | 1\n    assert bitcount(n) == 3\n\n\ndef test_large_power_of_two():\n    assert bitcount(1 << 1000) == 1\n\n\ndef test_large_sparse_value():\n    n = sum(1 << i for i in range(0, 500, 7))\n    expected = len(range(0, 500, 7))\n    assert bitcount(n) == expected\n\n\ndef test_large_dense_value():\n    n = (1 << 300) - 1\n    assert bitcount(n) == 300\n\n\n# Alternating bit patterns\n@pytest.mark.parametrize(\n    \"width, expected\",\n    [\n        (2, 1),   # 01\n        (4, 2),   # 0101\n        (8, 4),   # 01010101\n        (16, 8),\n        (32, 16),\n        (64, 32),\n    ],\n)\ndef test_alternating_pattern(width, expected):\n    n = 0\n    for i in range(0, width, 2):\n        n |= 1 << i\n    assert bitcount(n) == expected\n\n\n# Bit count is invariant under shifting left and right\n@pytest.mark.parametrize(\"n\", [1, 5, 127, 128, 1000, 12345, 2**40 + 3])\n@pytest.mark.parametrize(\"shift\", [1, 3, 8, 17])\ndef test_shift_invariance(n, shift):\n    expected = bitcount(n)\n    assert bitcount(n << shift) == expected\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\n\n\ndef test_shift_right_drops_only_low_bits():\n    # 0b1011 has 3 bits; shifting right by 1 yields 0b101 with 2 bits\n    assert bitcount(0b1011) == 3\n    assert bitcount(0b1011 >> 1) == 2\n\n\n# Invariance under bit complement within a fixed width\n@pytest.mark.parametrize(\"width\", [1, 4, 8, 16, 32])\ndef test_complement_within_width(width):\n    mask = (1 << width) - 1\n    for n in [0, 1, 5, mask, mask // 3]:\n        assert bitcount(n) + bitcount(mask ^ n) == width\n\n\n# Additivity over disjoint bits\n@pytest.mark.parametrize(\n    \"a, b\",\n    [\n        (1, 2),\n        (5, 10),\n        (0b1010, 0b0101),\n        (0xF0, 0x0F),\n        (1 << 40, 1 << 20),\n        ((1 << 64) - 1, 1 << 100),\n    ],\n)\ndef test_disjoint_or_is_additive(a, b):\n    assert (a & b) == 0\n    assert bitcount(a | b) == bitcount(a) + bitcount(b)\n\n\n# Each set bit contributes exactly one to the count\n@pytest.mark.parametrize(\"n\", [1, 6, 42, 0xDEADBEEF, 2**31 - 1])\ndef test_matches_manual_bit_loop(n):\n    expected = 0\n    x = n\n    while x:\n        expected += x & 1\n        x >>= 1\n    assert bitcount(n) == expected\n\n\n# Pure-int behavior: result is an int\n@pytest.mark.parametrize(\"n\", [0, 1, 127, 1 << 80])\ndef test_return_type_is_int(n):\n    assert type(bitcount(n)) is int\n\n\n# Counting is non-negative\n@pytest.mark.parametrize(\"n\", [0, 1, 2, 255, 1 << 70])\ndef test_result_non_negative(n):\n    assert bitcount(n) >= 0\n\n\n# Repeated calls are deterministic and do not mutate expectations\ndef test_repeated_calls_consistent():\n    for _ in range(5):\n        assert bitcount(127) == 7\n        assert bitcount(128) == 1\n        assert bitcount(0) == 0\n\n\n# Nonnegative-only input: bool is an int subclass and behaves as 0/1\ndef test_bool_inputs():\n    assert bitcount(True) == 1\n    assert bitcount(False) == 0\n\n\n# Error conditions: non-integer inputs should not silently succeed as bit counts\n@pytest.mark.parametrize(\"bad\", [1.0, \"7\", None, [1, 2]])\ndef test_non_int_input_raises(bad):\n    with pytest.raises(TypeError):\n        bitcount(bad)\n\n\n# Negative inputs are outside the spec; the implementation loops forever\n# on negative numbers in Python because -1 & -2 never reaches 0.\n# We verify the spec's domain boundary by ensuring nonnegative inputs work\n# right up to the edge of the domain.\n@pytest.mark.parametrize(\"n\", [0, 1, 2**63 - 1, 2**63])\ndef test_nonnegative_domain_edges(n):\n    expected = bin(n).count(\"1\")\n    assert bitcount(n) == expected\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1119,
+    "output_tokens": 2510,
+    "cost_usd": 0.00134427,
+    "duration_seconds": 11.717999999999847,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_127",
+      "test_spec_example_128",
+      "test_zero_returns_zero",
+      "test_powers_of_two_have_one_bit",
+      "test_known_values",
+      "test_all_ones_mask",
+      "test_boundary_placeholder",
+      "test_power_of_two_minus_one_boundary",
+      "test_large_value_all_ones_64_bits",
+      "test_large_value_beyond_64_bits",
+      "test_large_power_of_two",
+      "test_large_sparse_value",
+      "test_large_dense_value",
+      "test_alternating_pattern",
+      "test_shift_invariance",
+      "test_shift_right_drops_only_low_bits",
+      "test_complement_within_width",
+      "test_disjoint_or_is_additive",
+      "test_matches_manual_bit_loop",
+      "test_return_type_is_int",
+      "test_result_non_negative",
+      "test_repeated_calls_consistent",
+      "test_bool_inputs",
+      "test_non_int_input_raises",
+      "test_nonnegative_domain_edges"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_127",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_128",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[49]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[51]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[52]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[56]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[57]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[58]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[59]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[60]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[61]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[62]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[63]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[4-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[6-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[8-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[9-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[10-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[11-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[12-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[13-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[14-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[15-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[16-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[17-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[21-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[31-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[32-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[63-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[64-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[85-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[170-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[255-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[256-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[511-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[1023-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[49]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[51]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[52]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[56]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[57]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[58]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[59]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[60]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[61]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[62]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[63]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[64]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_placeholder[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_placeholder[2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_value_all_ones_64_bits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_value_beyond_64_bits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_power_of_two",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_sparse_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_dense_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[4-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[8-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[16-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[32-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[64-32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 2\nE    +  where 1 = bitcount(2)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-127]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 6 == 7\nE    +  where 6 = bitcount(63)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-128]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-12345]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 5 == 6\nE    +  where 5 = bitcount(6172)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-1099511627779]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 2 == 3\nE    +  where 2 = bitcount(549755813889)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-127]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 4 == 7\nE    +  where 4 = bitcount(15)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-128]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-12345]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 5 == 6\nE    +  where 5 = bitcount(1543)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-1099511627779]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(137438953472)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-127]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-128]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-1000]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 2 == 6\nE    +  where 2 = bitcount(3)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-12345]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 2 == 6\nE    +  where 2 = bitcount(48)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-1099511627779]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(4294967296)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-127]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-128]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-12345]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-1099511627779]",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(8388608)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_right_drops_only_low_bits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_complement_within_width\n    assert bitcount(n) + bitcount(mask ^ n) == width\nE   assert (2 + 1) == 1\nE    +  where 2 = bitcount(5)\nE    +  and   1 = bitcount((1 ^ 5))"
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[5-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[10-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[240-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[1099511627776-1048576]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[18446744073709551615-1267650600228229401496703205376]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[3735928559]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[2147483647]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[127]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[1208925819614629174706176]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[255]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[1180591620717411303424]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_consistent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_bool_inputs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[None]",
+        "outcome": "failed",
+        "message": "test_generated.py:212: in test_non_int_input_raises\n    with pytest.raises(TypeError):\nE   Failed: DID NOT RAISE <class 'TypeError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[bad3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[9223372036854775807]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[9223372036854775808]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 4.438000000000102,
+    "sandbox_error": null,
+    "log_tail": "e 5 = bitcount(1543)\n____________________ test_shift_invariance[3-1099511627779] ____________________\ntest_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(137438953472)\n________________________ test_shift_invariance[8-1000] _________________________\ntest_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 2 == 6\nE    +  where 2 = bitcount(3)\n________________________ test_shift_invariance[8-12345] ________________________\ntest_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 2 == 6\nE    +  where 2 = bitcount(48)\n____________________ test_shift_invariance[8-1099511627779] ____________________\ntest_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(4294967296)\n___________________ test_shift_invariance[17-1099511627779] ____________________\ntest_generated.py:138: in test_shift_invariance\n    assert bitcount(n >> shift if n >> shift else n) == (expected if n >> shift else expected)\nE   assert 1 == 3\nE    +  where 1 = bitcount(8388608)\n_______________________ test_complement_within_width[1] ________________________\ntest_generated.py:152: in test_complement_within_width\n    assert bitcount(n) + bitcount(mask ^ n) == width\nE   assert (2 + 1) == 1\nE    +  where 2 = bitcount(5)\nE    +  and   1 = bitcount((1 ^ 5))\n_______________________ test_non_int_input_raises[None] ________________________\ntest_generated.py:212: in test_non_int_input_raises\n    with pytest.raises(TypeError):\nE   Failed: DID NOT RAISE <class 'TypeError'>\n=========================== short test summary info ============================\nFAILED test_generated.py::test_shift_invariance[1-5] - assert 1 == 2\nFAILED test_generated.py::test_shift_invariance[1-127] - assert 6 == 7\nFAILED test_generated.py::test_shift_invariance[1-12345] - assert 5 == 6\nFAILED test_generated.py::test_shift_invariance[1-1099511627779] - assert 2 == 3\nFAILED test_generated.py::test_shift_invariance[3-127] - assert 4 == 7\nFAILED test_generated.py::test_shift_invariance[3-12345] - assert 5 == 6\nFAILED test_generated.py::test_shift_invariance[3-1099511627779] - assert 1 == 3\nFAILED test_generated.py::test_shift_invariance[8-1000] - assert 2 == 6\nFAILED test_generated.py::test_shift_invariance[8-12345] - assert 2 == 6\nFAILED test_generated.py::test_shift_invariance[8-1099511627779] - assert 1 == 3\nFAILED test_generated.py::test_shift_invariance[17-1099511627779] - assert 1 ...\nFAILED test_generated.py::test_complement_within_width[1] - assert (2 + 1) == 1\nFAILED test_generated.py::test_non_int_input_raises[None] - Failed: DID NOT R...\n13 failed, 262 passed in 1.73s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_127",
+        "outcome": "timeout",
+        "message": "test_generated.py:7: in test_spec_example_127\n    assert bitcount(127) == 7\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_128",
+        "outcome": "timeout",
+        "message": "test_generated.py:11: in test_spec_example_128\n    assert bitcount(128) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[0]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[1]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[4]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[6]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[7]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[8]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[9]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[11]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[12]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[13]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[14]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[15]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[16]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[17]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[18]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[19]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[20]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[21]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[22]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[23]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[24]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[25]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[26]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[27]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[28]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[29]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[30]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[31]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[32]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[33]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[34]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[35]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[36]",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_powers_of_two_have_one_bit\n    assert bitcount(1 << exp) == 1\nbitcount.py:4: in bitcount\n    while n:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[37]",
+        "outcome": "crashed",
+        "message": "test started but did not finish (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[38]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[39]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[40]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[41]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[42]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[43]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[44]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[45]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[46]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[47]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[48]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[49]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[51]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[52]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[53]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[54]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[55]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[56]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[57]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[58]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[59]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[60]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[61]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[62]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_powers_of_two_have_one_bit[63]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[1-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[2-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[3-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[4-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[5-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[6-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[7-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[8-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[9-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[10-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[11-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[12-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[13-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[14-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[15-4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[16-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[17-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[21-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[31-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[32-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[63-6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[64-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[85-4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[170-4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[255-8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[256-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[511-9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_values[1023-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[11]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[12]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[13]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[14]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[15]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[17]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[18]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[19]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[20]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[21]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[22]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[23]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[24]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[25]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[26]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[27]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[28]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[29]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[30]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[31]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[32]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[33]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[34]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[35]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[36]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[37]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[38]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[39]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[40]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[41]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[42]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[43]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[44]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[45]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[46]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[47]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[48]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[49]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[51]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[52]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[53]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[54]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[55]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[56]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[57]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[58]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[59]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[60]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[61]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[62]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[63]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_ones_mask[64]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_placeholder[1-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_placeholder[2-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[11]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[12]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[13]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[14]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[15]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[17]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[18]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[19]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[20]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[21]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[22]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[23]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[24]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[25]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[26]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[27]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[28]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[29]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[30]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[31]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[32]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[33]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[34]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[35]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[36]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[37]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[38]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_power_of_two_minus_one_boundary[39]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_value_all_ones_64_bits",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_value_beyond_64_bits",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_power_of_two",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_sparse_value",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_dense_value",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[2-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[4-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[8-4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[16-8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[32-16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_alternating_pattern[64-32]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-128]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[1-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-128]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[3-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-127]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[8-128]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-127]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-128]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_invariance[17-12345]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_shift_right_drops_only_low_bits",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_complement_within_width[32]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[1-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[5-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[10-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[240-15]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[1099511627776-1048576]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_disjoint_or_is_additive[18446744073709551615-1267650600228229401496703205376]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[42]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[3735928559]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_manual_bit_loop[2147483647]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[127]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int[1208925819614629174706176]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[255]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_non_negative[1180591620717411303424]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_consistent",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_bool_inputs",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[1.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_input_raises[bad3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[9223372036854775807]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_nonnegative_domain_edges[9223372036854775808]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": null,
+    "timed_out": true,
+    "duration_seconds": 121.59400000000005,
+    "sandbox_error": null,
+    "log_tail": "FF.FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+  }
+}

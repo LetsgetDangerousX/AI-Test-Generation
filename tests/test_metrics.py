@@ -48,6 +48,14 @@ def test_no_valid_tests_means_zero_coverage_and_no_detection():
     assert m.validity == 0.0 and m.line_coverage == 0.0 and m.detected is False
 
 
+def test_missing_coverage_with_valid_tests_is_unmeasured():
+    # every test passed, but the sandbox returned no coverage data
+    run = SuiteRun(result(outcomes(a="passed")), None, result(outcomes(a="failed")))
+    m = compute_metrics(run)
+    assert m.validity == 1.0 and m.detected is True
+    assert m.line_coverage is None and m.branch_coverage is None
+
+
 def test_collection_error_suite():
     m = compute_metrics(
         SuiteRun(result([], collection_errors=["SyntaxError"]), None, None)
@@ -103,6 +111,31 @@ def test_summarize_groups_and_handles_unmeasured():
     assert s.loc["x", "detection_rate"] == 1.0  # the None row is excluded
     assert s.loc["x", "n_unmeasured"] == 1 and s.loc["x", "n_suites"] == 2
     assert s.loc["y", "detection_rate"] == 0.0
+
+
+def test_summarize_excludes_unmeasured_coverage():
+    df = pd.DataFrame(
+        [
+            {
+                "approach": "x",
+                "validity": 1.0,
+                "line_coverage": 1.0,
+                "branch_coverage": 1.0,
+                "detected": True,
+            },
+            {
+                "approach": "x",
+                "validity": 1.0,
+                "line_coverage": None,
+                "branch_coverage": None,
+                "detected": True,
+            },
+        ]
+    )
+    s = summarize(df, ["approach"]).set_index("approach")
+    assert s.loc["x", "line_coverage"] == 1.0  # not 0.5
+    assert s.loc["x", "branch_coverage"] == 1.0
+    assert s.loc["x", "n_coverage_unmeasured"] == 1
 
 
 def test_relative_mutation_ignores_unmeasured_mutants():

@@ -1,0 +1,490 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shunting_yard`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shunting_yard import shunting_yard`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nInfix to RPN Conversion\nshunting-yard\n\n\nUses Dijkstra's shunting-yard algorithm to transform infix notation into equivalent Reverse Polish Notation.\n\nInput:\n    tokens: A list of tokens in infix notation\n\nPrecondition:\n    all(isinstance(token, int) or token in '+-*/' for token in tokens)\n\nOutput:\n    The input tokens reordered into Reverse Polish Notation\n\nExamples:\n    >>> shunting_yard([10, '-', 5, '-', 2])\n    [10, 5, '-', 2, '-']\n    >>> shunting_yard([34, '-', 12, '/', 5])\n    [34, 12, 5, '/' ,'-']\n    >>> shunting_yard([4, '+', 9, '*', 9, '-', 10, '+', 13])\n    [4, 9, 9, '*', '+', 10, '-', 13, '+']\n\n## Source of `shunting_yard.py` (line numbers for reference)\n   1 | \n   2 | def shunting_yard(tokens):\n   3 |     precedence = {\n   4 |         '+': 1,\n   5 |         '-': 1,\n   6 |         '*': 2,\n   7 |         '/': 2\n   8 |     }\n   9 | \n  10 |     rpntokens = []\n  11 |     opstack = []\n  12 |     for token in tokens:\n  13 |         if isinstance(token, int):\n  14 |             rpntokens.append(token)\n  15 |         else:\n  16 |             while opstack and precedence[token] <= precedence[opstack[-1]]:\n  17 |                 rpntokens.append(opstack.pop())\n  18 |             opstack.append(token)\n  19 | \n  20 |     while opstack:\n  21 |         rpntokens.append(opstack.pop())\n  22 | \n  23 |     return rpntokens\n  24 |\n\n## Static analysis\n- def shunting_yard(tokens) (lines 2-23): 2 branch point(s); 3 loop(s)",
+  "response": {
+    "text": "```python\nimport random\nfrom collections import Counter\nfrom fractions import Fraction\n\nimport pytest\n\nfrom shunting_yard import shunting_yard\n\n\ndef rpn_eval(rpn):\n    \"\"\"Evaluate an RPN token list exactly, using Fractions to avoid float error.\"\"\"\n    stack = []\n    for tok in rpn:\n        if isinstance(tok, int):\n            stack.append(Fraction(tok))\n        else:\n            b = stack.pop()\n            a = stack.pop()\n            if tok == '+':\n                stack.append(a + b)\n            elif tok == '-':\n                stack.append(a - b)\n            elif tok == '*':\n                stack.append(a * b)\n            elif tok == '/':\n                stack.append(a / b)\n            else:\n                raise AssertionError(f\"unexpected operator {tok!r}\")\n    assert len(stack) == 1, \"RPN did not reduce to a single value\"\n    return stack[0]\n\n\n# ---------------------------------------------------------------------------\n# Examples from the specification\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"infix, expected\",\n    [\n        ([10, '-', 5, '-', 2], [10, 5, '-', 2, '-']),\n        ([34, '-', 12, '/', 5], [34, 12, 5, '/', '-']),\n        ([4, '+', 9, '*', 9, '-', 10, '+', 13],\n         [4, 9, 9, '*', '+', 10, '-', 13, '+']),\n    ],\n)\ndef test_spec_examples(infix, expected):\n    assert shunting_yard(infix) == expected\n\n\n# ---------------------------------------------------------------------------\n# Edge cases and boundary values\n# ---------------------------------------------------------------------------\n\ndef test_empty_input_returns_empty_list():\n    assert shunting_yard([]) == []\n\n\n@pytest.mark.parametrize(\"value\", [0, 1, -1, 7, -7, 10**18, -(10**18)])\ndef test_single_operand_returned_unchanged(value):\n    assert shunting_yard([value]) == [value]\n\n\ndef test_zero_operand_with_operator():\n    assert shunting_yard([0, '*', 5]) == [0, 5, '*']\n\n\ndef test_negative_operands():\n    assert shunting_yard([-3, '+', 4]) == [-3, 4, '+']\n    assert shunting_yard([-3, '*', -4]) == [-3, -4, '*']\n\n\ndef test_same_value_operands():\n    assert shunting_yard([0, '-', 0]) == [0, 0, '-']\n\n\n# ---------------------------------------------------------------------------\n# Single operator and associativity\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"op\", ['+', '-', '*', '/'])\ndef test_single_binary_operator(op):\n    assert shunting_yard([6, op, 3]) == [6, 3, op]\n\n\ndef test_left_associativity_subtraction():\n    assert shunting_yard([1, '-', 2, '-', 3, '-', 4]) == [1, 2, '-', 3, '-', 4, '-']\n\n\ndef test_left_associativity_division():\n    assert shunting_yard([8, '/', 4, '/', 2]) == [8, 4, '/', 2, '/']\n\n\ndef test_left_associativity_mixed_plus_minus():\n    assert shunting_yard([1, '+', 2, '-', 3]) == [1, 2, '+', 3, '-']\n\n\ndef test_left_associativity_minus_then_plus():\n    assert shunting_yard([1, '-', 2, '+', 3]) == [1, 2, '-', 3, '+']\n\n\ndef test_left_associativity_chained_multiplication():\n    assert shunting_yard([1, '*', 2, '*', 3]) == [1, 2, '*', 3, '*']\n\n\n# ---------------------------------------------------------------------------\n# Precedence\n# ---------------------------------------------------------------------------\n\ndef test_multiplication_binds_tighter_than_addition_on_right():\n    assert shunting_yard([2, '+', 3, '*', 4]) == [2, 3, 4, '*', '+']\n\n\ndef test_multiplication_binds_tighter_than_addition_on_left():\n    assert shunting_yard([2, '*', 3, '+', 4]) == [2, 3, '*', 4, '+']\n\n\ndef test_division_binds_tighter_than_subtraction():\n    assert shunting_yard([10, '-', 6, '/', 3]) == [10, 6, 3, '/', '-']\n\n\ndef test_division_binds_tighter_than_subtraction_left():\n    assert shunting_yard([10, '/', 2, '-', 3]) == [10, 2, '/', 3, '-']\n\n\ndef test_all_four_operators_mixed():\n    tokens = [1, '+', 2, '*', 3, '-', 4, '/', 5]\n    assert shunting_yard(tokens) == [1, 2, 3, '*', '+', 4, 5, '/', '-']\n\n\ndef test_multiplicative_chain_inside_additive_chain():\n    tokens = [2, '*', 3, '*', 4, '+', 5, '*', 6]\n    assert shunting_yard(tokens) == [2, 3, '*', 4, '*', 5, 6, '*', '+']\n\n\ndef test_same_precedence_pops_before_push():\n    # '+' after '-' must pop '-' first (equal precedence, left-associative).\n    assert shunting_yard([5, '-', 3, '+', 1, '-', 2]) == [5, 3, '-', 1, '+', 2, '-']\n\n\n# ---------------------------------------------------------------------------\n# Input handling and side effects\n# ---------------------------------------------------------------------------\n\ndef test_input_list_not_mutated():\n    tokens = [4, '+', 9, '*', 9, '-', 10, '+', 13]\n    snapshot = list(tokens)\n    shunting_yard(tokens)\n    assert tokens == snapshot\n\n\ndef test_returns_new_list_object():\n    tokens = [1, '+', 2]\n    result = shunting_yard(tokens)\n    assert result is not tokens\n    assert isinstance(result, list)\n\n\ndef test_repeated_calls_are_independent():\n    first = shunting_yard([1, '*', 2, '*', 3])\n    shunting_yard([9, '+', 9, '*', 9])\n    second = shunting_yard([1, '*', 2, '*', 3])\n    assert first == second == [1, 2, '*', 3, '*']\n\n\ndef test_no_operator_state_leaks_between_calls():\n    shunting_yard([1, '*', 2])\n    assert shunting_yard([3, '+', 4]) == [3, 4, '+']\n\n\ndef test_tuple_input_accepted():\n    assert shunting_yard((1, '+', 2, '*', 3)) == [1, 2, 3, '*', '+']\n\n\ndef test_generator_input_accepted():\n    assert shunting_yard(x for x in [1, '+', 2]) == [1, 2, '+']\n\n\ndef test_output_preserves_token_multiset():\n    tokens = [3, '+', 3, '*', 3, '-', 3, '/', 3]\n    result = shunting_yard(tokens)\n    assert Counter(result) == Counter(tokens)\n    assert len(result) == len(tokens)\n\n\ndef test_output_operand_order_preserved():\n    tokens = [7, '+', 1, '*', 2, '-', 9, '/', 4]\n    result = shunting_yard(tokens)\n    operands_in = [t for t in tokens if isinstance(t, int)]\n    operands_out = [t for t in result if isinstance(t, int)]\n    assert operands_in == operands_out\n\n\n# ---------------------------------------------------------------------------\n# Scale\n# ---------------------------------------------------------------------------\n\ndef test_long_additive_chain():\n    n = 500\n    tokens = []\n    for i in range(n):\n        if i:\n            tokens.append('+')\n        tokens.append(i)\n    expected = list(range(n)) + ['+'] * (n - 1)\n    assert shunting_yard(tokens) == expected\n\n\ndef test_long_multiplicative_chain_with_leading_additions():\n    n = 300\n    tokens = []\n    for i in range(n):\n        if i:\n            tokens.append('*')\n        tokens.append(i + 1)\n    tokens += ['+', 1]\n    expected = list(range(1, n + 1)) + ['*'] * (n - 1) + [1, '+']\n    assert shunting_yard(tokens) == expected\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_unknown_operator_with_pending_operator_raises():\n    # Precondition violated: '%' is not a supported operator.\n    with pytest.raises(KeyError):\n        shunting_yard([1, '+', '%', 2])\n\n\n# ---------------------------------------------------------------------------\n# Property-style test: RPN evaluates to the same value as the infix expression\n# ---------------------------------------------------------------------------\n\ndef _random_infix(rng, n_operands):\n    tokens = []\n    for i in range(n_operands):\n        if i:\n            tokens.append(rng.choice(['+', '-', '*', '/']))\n        tokens.append(rng.randint(1, 9))\n    return tokens\n\n\ndef test_rpn_value_matches_python_infix_evaluation():\n    rng = random.Random(20240601)\n    checked = 0\n    for _ in range(300):\n        n_operands = rng.randint(1, 7)\n        infix = _random_infix(rng, n_operands)\n\n        expr = ' '.join(\n            f\"Fraction({t})\" if isinstance(t, int) else t for t in infix\n        )\n        try:\n            expected = eval(expr, {\"Fraction\": Fraction})\n        except ZeroDivisionError:\n            continue\n\n        rpn = shunting_yard(infix)\n\n        assert len(rpn) == len(infix)\n        assert Counter(rpn) == Counter(infix)\n        assert rpn_eval(rpn) == expected\n        checked += 1\n\n    assert checked > 100\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1585,
+    "output_tokens": 7317,
+    "cost_usd": 0.0039753,
+    "duration_seconds": 31.71900000000005,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_examples",
+      "test_empty_input_returns_empty_list",
+      "test_single_operand_returned_unchanged",
+      "test_zero_operand_with_operator",
+      "test_negative_operands",
+      "test_same_value_operands",
+      "test_single_binary_operator",
+      "test_left_associativity_subtraction",
+      "test_left_associativity_division",
+      "test_left_associativity_mixed_plus_minus",
+      "test_left_associativity_minus_then_plus",
+      "test_left_associativity_chained_multiplication",
+      "test_multiplication_binds_tighter_than_addition_on_right",
+      "test_multiplication_binds_tighter_than_addition_on_left",
+      "test_division_binds_tighter_than_subtraction",
+      "test_division_binds_tighter_than_subtraction_left",
+      "test_all_four_operators_mixed",
+      "test_multiplicative_chain_inside_additive_chain",
+      "test_same_precedence_pops_before_push",
+      "test_input_list_not_mutated",
+      "test_returns_new_list_object",
+      "test_repeated_calls_are_independent",
+      "test_no_operator_state_leaks_between_calls",
+      "test_tuple_input_accepted",
+      "test_generator_input_accepted",
+      "test_output_preserves_token_multiset",
+      "test_output_operand_order_preserved",
+      "test_long_additive_chain",
+      "test_long_multiplicative_chain_with_leading_additions",
+      "test_unknown_operator_with_pending_operator_raises",
+      "test_rpn_value_matches_python_infix_evaluation"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[1000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-1000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_operand_with_operator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_same_value_operands",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[-]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_subtraction",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_division",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_mixed_plus_minus",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_minus_then_plus",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_chained_multiplication",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplication_binds_tighter_than_addition_on_right",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplication_binds_tighter_than_addition_on_left",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_binds_tighter_than_subtraction",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_binds_tighter_than_subtraction_left",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_four_operators_mixed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplicative_chain_inside_additive_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_same_precedence_pops_before_push",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_operator_state_leaks_between_calls",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_input_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_preserves_token_multiset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_operand_order_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_additive_chain",
+        "outcome": "failed",
+        "message": "test_generated.py:205: in test_long_additive_chain\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [0, 1, '+', 2, '+', 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: '+' != 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_multiplicative_chain_with_leading_additions",
+        "outcome": "failed",
+        "message": "test_generated.py:217: in test_long_multiplicative_chain_with_leading_additions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, '*', 3, '*', 4, ...] == [1, 2, 3, 4, 5, 6, ...]\nE     \nE     At index 2 diff: '*' != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_with_pending_operator_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_rpn_value_matches_python_infix_evaluation",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.9220000000000255,
+    "sandbox_error": null,
+    "log_tail": "......................................FF..                               [100%]\n=================================== FAILURES ===================================\n___________________________ test_long_additive_chain ___________________________\ntest_generated.py:205: in test_long_additive_chain\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [0, 1, '+', 2, '+', 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: '+' != 2\nE     Use -v to get more diff\n____________ test_long_multiplicative_chain_with_leading_additions _____________\ntest_generated.py:217: in test_long_multiplicative_chain_with_leading_additions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, '*', 3, '*', 4, ...] == [1, 2, 3, 4, 5, 6, ...]\nE     \nE     At index 2 diff: '*' != 3\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_long_additive_chain - AssertionError: assert [...\nFAILED test_generated.py::test_long_multiplicative_chain_with_leading_additions\n2 failed, 40 passed in 0.40s\n"
+  },
+  "coverage": {
+    "num_statements": 13,
+    "covered_lines": 13,
+    "num_branches": 8,
+    "covered_branches": 8,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:47: in test_spec_examples\n    assert shunting_yard(infix) == expected\nE   AssertionError: assert [10, 5, 2] == [10, 5, '-', 2, '-']\nE     \nE     At index 2 diff: 2 != '-'\nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:47: in test_spec_examples\n    assert shunting_yard(infix) == expected\nE   AssertionError: assert [34, 12, 5] == [34, 12, 5, '/', '-']\nE     \nE     Right contains 2 more items, first extra item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[infix2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:47: in test_spec_examples\n    assert shunting_yard(infix) == expected\nE   AssertionError: assert [4, 9, 9, 10, 13] == [4, 9, 9, '*', '+', 10, ...]\nE     \nE     At index 3 diff: 10 != '*'\nE     Right contains 4 more items, first extra item: 10\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[1000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand_returned_unchanged[-1000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_operand_with_operator",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_zero_operand_with_operator\n    assert shunting_yard([0, '*', 5]) == [0, 5, '*']\nE   AssertionError: assert [0, 5] == [0, 5, '*']\nE     \nE     Right contains one more item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_negative_operands\n    assert shunting_yard([-3, '+', 4]) == [-3, 4, '+']\nE   AssertionError: assert [-3, 4] == [-3, 4, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_same_value_operands",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_same_value_operands\n    assert shunting_yard([0, '-', 0]) == [0, 0, '-']\nE   AssertionError: assert [0, 0] == [0, 0, '-']\nE     \nE     Right contains one more item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[+]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_single_binary_operator\n    assert shunting_yard([6, op, 3]) == [6, 3, op]\nE   AssertionError: assert [6, 3] == [6, 3, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[-]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_single_binary_operator\n    assert shunting_yard([6, op, 3]) == [6, 3, op]\nE   AssertionError: assert [6, 3] == [6, 3, '-']\nE     \nE     Right contains one more item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[*]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_single_binary_operator\n    assert shunting_yard([6, op, 3]) == [6, 3, op]\nE   AssertionError: assert [6, 3] == [6, 3, '*']\nE     \nE     Right contains one more item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operator[/]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_single_binary_operator\n    assert shunting_yard([6, op, 3]) == [6, 3, op]\nE   AssertionError: assert [6, 3] == [6, 3, '/']\nE     \nE     Right contains one more item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_subtraction",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_left_associativity_subtraction\n    assert shunting_yard([1, '-', 2, '-', 3, '-', 4]) == [1, 2, '-', 3, '-', 4, '-']\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, '-', 3, '-', 4, ...]\nE     \nE     At index 2 diff: 3 != '-'\nE     Right contains 3 more items, first extra item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_division",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_left_associativity_division\n    assert shunting_yard([8, '/', 4, '/', 2]) == [8, 4, '/', 2, '/']\nE   AssertionError: assert [8, 4, 2] == [8, 4, '/', 2, '/']\nE     \nE     At index 2 diff: 2 != '/'\nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_mixed_plus_minus",
+        "outcome": "failed",
+        "message": "test_generated.py:94: in test_left_associativity_mixed_plus_minus\n    assert shunting_yard([1, '+', 2, '-', 3]) == [1, 2, '+', 3, '-']\nE   AssertionError: assert [1, 2, 3] == [1, 2, '+', 3, '-']\nE     \nE     At index 2 diff: 3 != '+'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_minus_then_plus",
+        "outcome": "failed",
+        "message": "test_generated.py:98: in test_left_associativity_minus_then_plus\n    assert shunting_yard([1, '-', 2, '+', 3]) == [1, 2, '-', 3, '+']\nE   AssertionError: assert [1, 2, 3] == [1, 2, '-', 3, '+']\nE     \nE     At index 2 diff: 3 != '-'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_left_associativity_chained_multiplication",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_left_associativity_chained_multiplication\n    assert shunting_yard([1, '*', 2, '*', 3]) == [1, 2, '*', 3, '*']\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '*']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplication_binds_tighter_than_addition_on_right",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_multiplication_binds_tighter_than_addition_on_right\n    assert shunting_yard([2, '+', 3, '*', 4]) == [2, 3, 4, '*', '+']\nE   AssertionError: assert [2, 3, 4] == [2, 3, 4, '*', '+']\nE     \nE     Right contains 2 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplication_binds_tighter_than_addition_on_left",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_multiplication_binds_tighter_than_addition_on_left\n    assert shunting_yard([2, '*', 3, '+', 4]) == [2, 3, '*', 4, '+']\nE   AssertionError: assert [2, 3, 4] == [2, 3, '*', 4, '+']\nE     \nE     At index 2 diff: 4 != '*'\nE     Right contains 2 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_binds_tighter_than_subtraction",
+        "outcome": "failed",
+        "message": "test_generated.py:118: in test_division_binds_tighter_than_subtraction\n    assert shunting_yard([10, '-', 6, '/', 3]) == [10, 6, 3, '/', '-']\nE   AssertionError: assert [10, 6, 3] == [10, 6, 3, '/', '-']\nE     \nE     Right contains 2 more items, first extra item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_binds_tighter_than_subtraction_left",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_division_binds_tighter_than_subtraction_left\n    assert shunting_yard([10, '/', 2, '-', 3]) == [10, 2, '/', 3, '-']\nE   AssertionError: assert [10, 2, 3] == [10, 2, '/', 3, '-']\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_four_operators_mixed",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_all_four_operators_mixed\n    assert shunting_yard(tokens) == [1, 2, 3, '*', '+', 4, 5, '/', '-']\nE   AssertionError: assert [1, 2, 3, 4, 5] == [1, 2, 3, '*', '+', 4, ...]\nE     \nE     At index 3 diff: 4 != '*'\nE     Right contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiplicative_chain_inside_additive_chain",
+        "outcome": "failed",
+        "message": "test_generated.py:132: in test_multiplicative_chain_inside_additive_chain\n    assert shunting_yard(tokens) == [2, 3, '*', 4, '*', 5, 6, '*', '+']\nE   AssertionError: assert [2, 3, 4, 5, 6] == [2, 3, '*', 4, '*', 5, ...]\nE     \nE     At index 2 diff: 4 != '*'\nE     Right contains 4 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_same_precedence_pops_before_push",
+        "outcome": "failed",
+        "message": "test_generated.py:137: in test_same_precedence_pops_before_push\n    assert shunting_yard([5, '-', 3, '+', 1, '-', 2]) == [5, 3, '-', 1, '+', 2, '-']\nE   AssertionError: assert [5, 3, 1, 2] == [5, 3, '-', 1, '+', 2, ...]\nE     \nE     At index 2 diff: 1 != '-'\nE     Right contains 3 more items, first extra item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:162: in test_repeated_calls_are_independent\n    assert first == second == [1, 2, '*', 3, '*']\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '*']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_operator_state_leaks_between_calls",
+        "outcome": "failed",
+        "message": "test_generated.py:167: in test_no_operator_state_leaks_between_calls\n    assert shunting_yard([3, '+', 4]) == [3, 4, '+']\nE   AssertionError: assert [3, 4] == [3, 4, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_accepted",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_tuple_input_accepted\n    assert shunting_yard((1, '+', 2, '*', 3)) == [1, 2, 3, '*', '+']\nE   AssertionError: assert [1, 2, 3] == [1, 2, 3, '*', '+']\nE     \nE     Right contains 2 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_input_accepted",
+        "outcome": "failed",
+        "message": "test_generated.py:175: in test_generator_input_accepted\n    assert shunting_yard(x for x in [1, '+', 2]) == [1, 2, '+']\nE   AssertionError: assert [1, 2] == [1, 2, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_preserves_token_multiset",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_output_preserves_token_multiset\n    assert Counter(result) == Counter(tokens)\nE   AssertionError: assert Counter({3: 5}) == Counter({3: 5...': 1, '/': 1})\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Right contains 4 more items:\nE     {'*': 1, '+': 1, '-': 1, '/': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_operand_order_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unknown_operator_with_pending_operator_raises",
+        "outcome": "failed",
+        "message": "test_generated.py:226: in test_unknown_operator_with_pending_operator_raises\n    with pytest.raises(KeyError):\nE   Failed: DID NOT RAISE <class 'KeyError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_rpn_value_matches_python_infix_evaluation",
+        "outcome": "failed",
+        "message": "test_generated.py:260: in test_rpn_value_matches_python_infix_evaluation\n    assert len(rpn) == len(infix)\nE   AssertionError: assert 4 == 7\nE    +  where 4 = len([8, 4, 6, 7])\nE    +  and   7 = len([8, '*', 4, '/', 6, '-', ...])"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.655999999999949,
+    "sandbox_error": null,
+    "log_tail": "est_unknown_operator_with_pending_operator_raises ______________\ntest_generated.py:226: in test_unknown_operator_with_pending_operator_raises\n    with pytest.raises(KeyError):\nE   Failed: DID NOT RAISE <class 'KeyError'>\n________________ test_rpn_value_matches_python_infix_evaluation ________________\ntest_generated.py:260: in test_rpn_value_matches_python_infix_evaluation\n    assert len(rpn) == len(infix)\nE   AssertionError: assert 4 == 7\nE    +  where 4 = len([8, 4, 6, 7])\nE    +  and   7 = len([8, '*', 4, '/', 6, '-', ...])\n=========================== short test summary info ============================\nFAILED test_generated.py::test_spec_examples[infix0-expected0] - AssertionErr...\nFAILED test_generated.py::test_spec_examples[infix1-expected1] - AssertionErr...\nFAILED test_generated.py::test_spec_examples[infix2-expected2] - AssertionErr...\nFAILED test_generated.py::test_zero_operand_with_operator - AssertionError: a...\nFAILED test_generated.py::test_negative_operands - AssertionError: assert [-3...\nFAILED test_generated.py::test_same_value_operands - AssertionError: assert [...\nFAILED test_generated.py::test_single_binary_operator[+] - AssertionError: as...\nFAILED test_generated.py::test_single_binary_operator[-] - AssertionError: as...\nFAILED test_generated.py::test_single_binary_operator[*] - AssertionError: as...\nFAILED test_generated.py::test_single_binary_operator[/] - AssertionError: as...\nFAILED test_generated.py::test_left_associativity_subtraction - AssertionErro...\nFAILED test_generated.py::test_left_associativity_division - AssertionError: ...\nFAILED test_generated.py::test_left_associativity_mixed_plus_minus - Assertio...\nFAILED test_generated.py::test_left_associativity_minus_then_plus - Assertion...\nFAILED test_generated.py::test_left_associativity_chained_multiplication - As...\nFAILED test_generated.py::test_multiplication_binds_tighter_than_addition_on_right\nFAILED test_generated.py::test_multiplication_binds_tighter_than_addition_on_left\nFAILED test_generated.py::test_division_binds_tighter_than_subtraction - Asse...\nFAILED test_generated.py::test_division_binds_tighter_than_subtraction_left\nFAILED test_generated.py::test_all_four_operators_mixed - AssertionError: ass...\nFAILED test_generated.py::test_multiplicative_chain_inside_additive_chain - A...\nFAILED test_generated.py::test_same_precedence_pops_before_push - AssertionEr...\nFAILED test_generated.py::test_repeated_calls_are_independent - AssertionErro...\nFAILED test_generated.py::test_no_operator_state_leaks_between_calls - Assert...\nFAILED test_generated.py::test_tuple_input_accepted - AssertionError: assert ...\nFAILED test_generated.py::test_generator_input_accepted - AssertionError: ass...\nFAILED test_generated.py::test_output_preserves_token_multiset - AssertionErr...\nFAILED test_generated.py::test_unknown_operator_with_pending_operator_raises\nFAILED test_generated.py::test_rpn_value_matches_python_infix_evaluation - As...\n29 failed, 11 passed, 2 deselected in 0.72s\n"
+  }
+}
