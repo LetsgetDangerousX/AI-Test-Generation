@@ -1,0 +1,472 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_length`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_length import shortest_path_length, get, insert_or_update`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nShortest Path\n\ndijkstra\n\nImplements Dijkstra's algorithm for finding a shortest path between two nodes in a directed graph.\n\nInput:\n   length_by_edge: A dict with every directed graph edge's length keyed by its corresponding ordered pair of nodes\n   startnode: A node\n   goalnode: A node\n\nPrecondition:\n    all(length > 0 for length in length_by_edge.values())\n\nOutput:\n    The length of the shortest path from startnode to goalnode in the input graph\n\n## Source of `shortest_path_length.py` (line numbers for reference)\n   1 | from heapq import *\n   2 | \n   3 | def shortest_path_length(length_by_edge, startnode, goalnode):\n   4 |     unvisited_nodes = [] # FibHeap containing (node, distance) pairs\n   5 |     heappush(unvisited_nodes, (0, startnode))\n   6 |     visited_nodes = set()\n   7 | \n   8 |     while len(unvisited_nodes) > 0:\n   9 |         distance, node = heappop(unvisited_nodes)\n  10 |         if node is goalnode:\n  11 |             return distance\n  12 | \n  13 |         visited_nodes.add(node)\n  14 | \n  15 |         for nextnode in node.successors:\n  16 |             if nextnode in visited_nodes:\n  17 |                 continue\n  18 | \n  19 |             insert_or_update(unvisited_nodes,\n  20 |                 (min(\n  21 |                     get(unvisited_nodes, nextnode) or float('inf'),\n  22 |                     distance + length_by_edge[node, nextnode]\n  23 |                 ),\n  24 |                 nextnode)\n  25 |             )\n  26 | \n  27 |     return float('inf')\n  28 | \n  29 | \n  30 | def get(node_heap, wanted_node):\n  31 |     for dist, node in node_heap:\n  32 |         if node == wanted_node:\n  33 |             return dist\n  34 |     return 0\n  35 | \n  36 | def insert_or_update(node_heap, dist_node):\n  37 |     dist, node = dist_node\n  38 |     for i, tpl in enumerate(node_heap):\n  39 |         a, b = tpl\n  40 |         if b == node:\n  41 |             node_heap[i] = dist_node #heapq retains sorted property\n  42 |             return None\n  43 | \n  44 |     heappush(node_heap, dist_node)\n  45 |     return None\n  46 |\n\n## Static analysis\n- def shortest_path_length(length_by_edge, startnode, goalnode) (lines 3-27): 3 branch point(s); 2 loop(s)\n- def get(node_heap, wanted_node) (lines 30-34): 1 branch point(s); 1 loop(s)\n- def insert_or_update(node_heap, dist_node) (lines 36-45): 1 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom node import Node\nfrom shortest_path_length import shortest_path_length, get, insert_or_update\n\n\nINF = float(\"inf\")\n\n\ndef make_nodes(*names):\n    return {name: Node(value=name, successors=[]) for name in names}\n\n\ndef build_graph(names, edges):\n    \"\"\"Build Node objects and a length_by_edge dict from name-based edges.\n\n    Successor order follows the order of `edges`.\n    \"\"\"\n    nodes = make_nodes(*names)\n    length_by_edge = {}\n    for tail, head, length in edges:\n        nodes[tail].successors.append(nodes[head])\n        length_by_edge[(nodes[tail], nodes[head])] = length\n    return nodes, length_by_edge\n\n\ndef run(names, edges, start, goal):\n    nodes, length_by_edge = build_graph(names, edges)\n    return shortest_path_length(length_by_edge, nodes[start], nodes[goal])\n\n\nclass RecordingDict(dict):\n    \"\"\"A dict that records every key read via subscription.\"\"\"\n\n    def __init__(self, *args, **kwargs):\n        super().__init__(*args, **kwargs)\n        self.lookups = []\n\n    def __getitem__(self, key):\n        self.lookups.append(key)\n        return super().__getitem__(key)\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: basic cases\n# ---------------------------------------------------------------------------\n\ndef test_start_equals_goal_returns_zero():\n    assert run([\"S\"], [], \"S\", \"S\") == 0\n\n\ndef test_start_equals_goal_with_outgoing_edges_returns_zero():\n    assert run([\"S\", \"A\"], [(\"S\", \"A\", 1)], \"S\", \"S\") == 0\n\n\ndef test_single_edge_returns_its_length():\n    assert run([\"S\", \"G\"], [(\"S\", \"G\", 7)], \"S\", \"G\") == 7\n\n\ndef test_two_edge_path_sums_lengths():\n    assert run([\"S\", \"M\", \"G\"], [(\"S\", \"M\", 2), (\"M\", \"G\", 3)], \"S\", \"G\") == 5\n\n\n@pytest.mark.parametrize(\"hops, weight\", [(1, 1), (2, 3), (10, 1), (50, 2)])\ndef test_chain_distance_is_hops_times_weight(hops, weight):\n    names = [f\"c{i}\" for i in range(hops + 1)]\n    edges = [(f\"c{i}\", f\"c{i + 1}\", weight) for i in range(hops)]\n    assert run(names, edges, \"c0\", f\"c{hops}\") == hops * weight\n\n\ndef test_float_lengths_are_summed_exactly():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"A\", 0.5), (\"S\", \"G\", 1.0), (\"A\", \"G\", 0.25)]\n    assert run(names, edges, \"S\", \"G\") == 0.75\n\n\ndef test_large_integer_lengths_are_exact():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"A\", 10**18), (\"A\", \"G\", 10**18)]\n    assert run(names, edges, \"S\", \"G\") == 2 * 10**18\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: choosing among paths\n# ---------------------------------------------------------------------------\n\ndef test_shorter_indirect_path_beats_direct_edge():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"G\", 5), (\"S\", \"A\", 1), (\"A\", \"G\", 1)]\n    assert run(names, edges, \"S\", \"G\") == 2\n\n\ndef test_longer_detour_with_smaller_total_beats_direct_edge():\n    names = [\"S\", \"A\", \"B\", \"G\"]\n    edges = [(\"S\", \"G\", 10), (\"S\", \"A\", 1), (\"A\", \"B\", 1), (\"B\", \"G\", 1)]\n    assert run(names, edges, \"S\", \"G\") == 3\n\n\ndef test_later_cheaper_path_replaces_tentative_distance():\n    names = [\"S\", \"A\", \"B\", \"G\"]\n    edges = [(\"S\", \"G\", 10), (\"S\", \"A\", 1), (\"S\", \"B\", 2), (\"A\", \"G\", 2)]\n    assert run(names, edges, \"S\", \"G\") == 3\n\n\ndef test_later_larger_candidate_does_not_overwrite_smaller_distance():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"G\", 2), (\"S\", \"A\", 1), (\"A\", \"G\", 5)]\n    assert run(names, edges, \"S\", \"G\") == 2\n\n\ndef test_diamond_returns_cheaper_branch():\n    names = [\"S\", \"A\", \"B\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"S\", \"B\", 4), (\"A\", \"G\", 5), (\"B\", \"G\", 1)]\n    assert run(names, edges, \"S\", \"G\") == 5\n\n\ndef test_equal_cost_alternative_paths_return_common_value():\n    names = [\"S\", \"A\", \"B\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"S\", \"B\", 2), (\"A\", \"G\", 2), (\"B\", \"G\", 1)]\n    assert run(names, edges, \"S\", \"G\") == 3\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: directed graphs and cycles\n# ---------------------------------------------------------------------------\n\ndef test_edges_are_directed_reverse_direction_is_unreachable():\n    names = [\"S\", \"G\"]\n    edges = [(\"G\", \"S\", 4)]\n    assert run(names, edges, \"S\", \"G\") == INF\n\n\ndef test_edges_are_directed_forward_direction_is_reachable():\n    names = [\"S\", \"G\"]\n    edges = [(\"G\", \"S\", 4)]\n    assert run(names, edges, \"G\", \"S\") == 4\n\n\ndef test_cycle_back_to_start_does_not_change_result():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"A\", \"S\", 1), (\"A\", \"G\", 5)]\n    assert run(names, edges, \"S\", \"G\") == 6\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: unreachable goals\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"names, edges\",\n    [\n        ([\"S\", \"G\"], []),\n        ([\"S\", \"A\", \"G\"], [(\"S\", \"A\", 1)]),\n        ([\"S\", \"A\", \"B\", \"G\"], [(\"S\", \"A\", 1), (\"A\", \"B\", 1), (\"B\", \"A\", 1)]),\n        ([\"S\", \"A\", \"G\"], [(\"S\", \"A\", 1), (\"G\", \"A\", 1)]),\n    ],\n    ids=[\"isolated_goal\", \"goal_not_reached\", \"cycle_without_goal\", \"goal_only_outgoing\"],\n)\ndef test_unreachable_goal_returns_inf(names, edges):\n    assert run(names, edges, \"S\", \"G\") == INF\n\n\n# ---------------------------------------------------------------------------\n# shortest_path_length: error conditions and input handling\n# ---------------------------------------------------------------------------\n\ndef test_missing_edge_length_raises_key_error():\n    nodes, _ = build_graph([\"S\", \"G\"], [(\"S\", \"G\", 1)])\n    with pytest.raises(KeyError):\n        shortest_path_length({}, nodes[\"S\"], nodes[\"G\"])\n\n\ndef test_input_dict_is_not_mutated():\n    names = [\"S\", \"A\", \"B\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"S\", \"B\", 4), (\"A\", \"G\", 5), (\"B\", \"G\", 1)]\n    nodes, length_by_edge = build_graph(names, edges)\n    before = dict(length_by_edge)\n    shortest_path_length(length_by_edge, nodes[\"S\"], nodes[\"G\"])\n    assert length_by_edge == before\n\n\ndef test_successor_lists_are_not_mutated():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"A\", \"G\", 1)]\n    nodes, length_by_edge = build_graph(names, edges)\n    shortest_path_length(length_by_edge, nodes[\"S\"], nodes[\"G\"])\n    assert [n.value for n in nodes[\"S\"].successors] == [\"A\"]\n    assert [n.value for n in nodes[\"A\"].successors] == [\"G\"]\n    assert nodes[\"G\"].successors == []\n\n\ndef test_visited_nodes_are_not_looked_up_again():\n    names = [\"S\", \"A\", \"G\"]\n    edges = [(\"S\", \"A\", 1), (\"A\", \"S\", 1), (\"A\", \"G\", 5)]\n    nodes, length_by_edge = build_graph(names, edges)\n    recording = RecordingDict(length_by_edge)\n    result = shortest_path_length(recording, nodes[\"S\"], nodes[\"G\"])\n    assert result == 6\n    assert [(t.value, h.value) for t, h in recording.lookups] == [(\"S\", \"A\"), (\"A\", \"G\")]\n\n\ndef test_goal_is_not_expanded_after_being_found():\n    names = [\"S\", \"G\", \"X\"]\n    edges = [(\"S\", \"G\", 1), (\"G\", \"X\", 1)]\n    nodes, length_by_edge = build_graph(names, edges)\n    recording = RecordingDict(length_by_edge)\n    result = shortest_path_length(recording, nodes[\"S\"], nodes[\"G\"])\n    assert result == 1\n    assert [(t.value, h.value) for t, h in recording.lookups] == [(\"S\", \"G\")]\n\n\n# ---------------------------------------------------------------------------\n# get\n# ---------------------------------------------------------------------------\n\ndef test_get_on_empty_heap_returns_zero():\n    a = Node(value=\"A\", successors=[])\n    assert get([], a) == 0\n\n\ndef test_get_returns_distance_of_present_nodes():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    heap = [(3, a), (5, b)]\n    assert get(heap, a) == 3\n    assert get(heap, b) == 5\n\n\ndef test_get_absent_node_returns_zero_not_inf():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    c = Node(value=\"C\", successors=[])\n    heap = [(3, a), (5, b)]\n    assert get(heap, c) == 0\n\n\ndef test_get_does_not_modify_heap():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    heap = [(3, a), (5, b)]\n    snapshot = list(heap)\n    get(heap, a)\n    get(heap, b)\n    assert heap == snapshot\n\n\ndef test_get_distinguishes_distinct_nodes_with_equal_values():\n    a = Node(value=1, successors=[])\n    b = Node(value=1, successors=[])\n    heap = [(4, a)]\n    assert get(heap, a) == 4\n    assert get(heap, b) == 0\n\n\n# ---------------------------------------------------------------------------\n# insert_or_update\n# ---------------------------------------------------------------------------\n\ndef test_insert_into_empty_heap_adds_entry_and_returns_none():\n    a = Node(value=\"A\", successors=[])\n    heap = []\n    result = insert_or_update(heap, (4, a))\n    assert result is None\n    assert heap == [(4, a)]\n\n\ndef test_insert_new_nodes_keeps_minimum_at_root():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    c = Node(value=\"C\", successors=[])\n    heap = []\n    insert_or_update(heap, (5, a))\n    insert_or_update(heap, (2, b))\n    insert_or_update(heap, (9, c))\n    assert len(heap) == 3\n    assert heap[0] == (2, b)\n    assert get(heap, a) == 5\n    assert get(heap, b) == 2\n    assert get(heap, c) == 9\n\n\ndef test_insert_existing_node_with_smaller_distance_updates_without_duplicating():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    heap = [(5, a), (7, b)]\n    insert_or_update(heap, (2, b))\n    assert len(heap) == 2\n    assert sorted(heap) == [(2, b), (5, a)]\n    assert get(heap, b) == 2\n\n\ndef test_insert_existing_node_overwrites_with_given_distance():\n    a = Node(value=\"A\", successors=[])\n    heap = [(2, a)]\n    insert_or_update(heap, (9, a))\n    assert heap == [(9, a)]\n\n\ndef test_insert_existing_node_same_distance_keeps_single_entry():\n    a = Node(value=\"A\", successors=[])\n    heap = [(4, a)]\n    insert_or_update(heap, (4, a))\n    assert heap == [(4, a)]\n\n\ndef test_insert_existing_node_returns_none():\n    a = Node(value=\"A\", successors=[])\n    b = Node(value=\"B\", successors=[])\n    heap = [(5, a), (7, b)]\n    assert insert_or_update(heap, (1, a)) is None\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 2140,
+    "output_tokens": 27702,
+    "cost_usd": 0.013951050000000001,
+    "duration_seconds": 122.57800000000043,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_start_equals_goal_returns_zero",
+      "test_start_equals_goal_with_outgoing_edges_returns_zero",
+      "test_single_edge_returns_its_length",
+      "test_two_edge_path_sums_lengths",
+      "test_chain_distance_is_hops_times_weight",
+      "test_float_lengths_are_summed_exactly",
+      "test_large_integer_lengths_are_exact",
+      "test_shorter_indirect_path_beats_direct_edge",
+      "test_longer_detour_with_smaller_total_beats_direct_edge",
+      "test_later_cheaper_path_replaces_tentative_distance",
+      "test_later_larger_candidate_does_not_overwrite_smaller_distance",
+      "test_diamond_returns_cheaper_branch",
+      "test_equal_cost_alternative_paths_return_common_value",
+      "test_edges_are_directed_reverse_direction_is_unreachable",
+      "test_edges_are_directed_forward_direction_is_reachable",
+      "test_cycle_back_to_start_does_not_change_result",
+      "test_unreachable_goal_returns_inf",
+      "test_missing_edge_length_raises_key_error",
+      "test_input_dict_is_not_mutated",
+      "test_successor_lists_are_not_mutated",
+      "test_visited_nodes_are_not_looked_up_again",
+      "test_goal_is_not_expanded_after_being_found",
+      "test_get_on_empty_heap_returns_zero",
+      "test_get_returns_distance_of_present_nodes",
+      "test_get_absent_node_returns_zero_not_inf",
+      "test_get_does_not_modify_heap",
+      "test_get_distinguishes_distinct_nodes_with_equal_values",
+      "test_insert_into_empty_heap_adds_entry_and_returns_none",
+      "test_insert_new_nodes_keeps_minimum_at_root",
+      "test_insert_existing_node_with_smaller_distance_updates_without_duplicating",
+      "test_insert_existing_node_overwrites_with_given_distance",
+      "test_insert_existing_node_same_distance_keeps_single_entry",
+      "test_insert_existing_node_returns_none"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_outgoing_edges_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_returns_its_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_edge_path_sums_lengths",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[50-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_lengths_are_summed_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_integer_lengths_are_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shorter_indirect_path_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_longer_detour_with_smaller_total_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_later_cheaper_path_replaces_tentative_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_later_larger_candidate_does_not_overwrite_smaller_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_returns_cheaper_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_cost_alternative_paths_return_common_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_reverse_direction_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_forward_direction_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_back_to_start_does_not_change_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[isolated_goal]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[goal_not_reached]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[cycle_without_goal]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[goal_only_outgoing]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_edge_length_raises_key_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_lists_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_visited_nodes_are_not_looked_up_again",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_not_expanded_after_being_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_on_empty_heap_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_distance_of_present_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_absent_node_returns_zero_not_inf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_does_not_modify_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_distinguishes_distinct_nodes_with_equal_values",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap_adds_entry_and_returns_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_nodes_keeps_minimum_at_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_with_smaller_distance_updates_without_duplicating",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_overwrites_with_given_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_same_distance_keeps_single_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_returns_none",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.0780000000004293,
+    "sandbox_error": null,
+    "log_tail": ".......................................                                  [100%]\n39 passed in 0.16s\n"
+  },
+  "coverage": {
+    "num_statements": 30,
+    "covered_lines": 30,
+    "num_branches": 16,
+    "covered_branches": 16,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_outgoing_edges_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_returns_its_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_edge_path_sums_lengths",
+        "outcome": "failed",
+        "message": "test_generated.py:61: in test_two_edge_path_sums_lengths\n    assert run([\"S\", \"M\", \"G\"], [(\"S\", \"M\", 2), (\"M\", \"G\", 3)], \"S\", \"G\") == 5\nE   AssertionError: assert 3 == 5\nE    +  where 3 = run(['S', 'M', 'G'], [('S', 'M', 2), ('M', 'G', 3)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_chain_distance_is_hops_times_weight\n    assert run(names, edges, \"c0\", f\"c{hops}\") == hops * weight\nE   AssertionError: assert 3 == (2 * 3)\nE    +  where 3 = run(['c0', 'c1', 'c2'], [('c0', 'c1', 3), ('c1', 'c2', 3)], 'c0', 'c2')"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[10-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_chain_distance_is_hops_times_weight\n    assert run(names, edges, \"c0\", f\"c{hops}\") == hops * weight\nE   AssertionError: assert 1 == (10 * 1)\nE    +  where 1 = run(['c0', 'c1', 'c2', 'c3', 'c4', 'c5', ...], [('c0', 'c1', 1), ('c1', 'c2', 1), ('c2', 'c3', 1), ('c3', 'c4', 1), ('c4', 'c5', 1), ('c5', 'c6', 1), ...], 'c0', 'c10')"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_distance_is_hops_times_weight[50-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_chain_distance_is_hops_times_weight\n    assert run(names, edges, \"c0\", f\"c{hops}\") == hops * weight\nE   AssertionError: assert 2 == (50 * 2)\nE    +  where 2 = run(['c0', 'c1', 'c2', 'c3', 'c4', 'c5', ...], [('c0', 'c1', 2), ('c1', 'c2', 2), ('c2', 'c3', 2), ('c3', 'c4', 2), ('c4', 'c5', 2), ('c5', 'c6', 2), ...], 'c0', 'c50')"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_lengths_are_summed_exactly",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_float_lengths_are_summed_exactly\n    assert run(names, edges, \"S\", \"G\") == 0.75\nE   AssertionError: assert 1.0 == 0.75\nE    +  where 1.0 = run(['S', 'A', 'G'], [('S', 'A', 0.5), ('S', 'G', 1.0), ('A', 'G', 0.25)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_integer_lengths_are_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_large_integer_lengths_are_exact\n    assert run(names, edges, \"S\", \"G\") == 2 * 10**18\nE   AssertionError: assert 1000000000000000000 == (2 * (10 ** 18))\nE    +  where 1000000000000000000 = run(['S', 'A', 'G'], [('S', 'A', 1000000000000000000), ('A', 'G', 1000000000000000000)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_shorter_indirect_path_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_shorter_indirect_path_beats_direct_edge\n    assert run(names, edges, \"S\", \"G\") == 2\nE   AssertionError: assert 5 == 2\nE    +  where 5 = run(['S', 'A', 'G'], [('S', 'G', 5), ('S', 'A', 1), ('A', 'G', 1)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_longer_detour_with_smaller_total_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_longer_detour_with_smaller_total_beats_direct_edge\n    assert run(names, edges, \"S\", \"G\") == 3\nE   AssertionError: assert 10 == 3\nE    +  where 10 = run(['S', 'A', 'B', 'G'], [('S', 'G', 10), ('S', 'A', 1), ('A', 'B', 1), ('B', 'G', 1)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_later_cheaper_path_replaces_tentative_distance",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_later_cheaper_path_replaces_tentative_distance\n    assert run(names, edges, \"S\", \"G\") == 3\nE   AssertionError: assert 10 == 3\nE    +  where 10 = run(['S', 'A', 'B', 'G'], [('S', 'G', 10), ('S', 'A', 1), ('S', 'B', 2), ('A', 'G', 2)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_later_larger_candidate_does_not_overwrite_smaller_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_diamond_returns_cheaper_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_cost_alternative_paths_return_common_value",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_equal_cost_alternative_paths_return_common_value\n    assert run(names, edges, \"S\", \"G\") == 3\ntest_generated.py:29: in run\n    return shortest_path_length(length_by_edge, nodes[start], nodes[goal])\nshortest_path_length.py:19: in shortest_path_length\n    insert_or_update(unvisited_nodes,\nshortest_path_length.py:44: in insert_or_update\n    heappush(node_heap, dist_node)\nE   TypeError: '<' not supported between instances of 'Node' and 'Node'"
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_reverse_direction_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_forward_direction_is_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_back_to_start_does_not_change_result",
+        "outcome": "failed",
+        "message": "test_generated.py:142: in test_cycle_back_to_start_does_not_change_result\n    assert run(names, edges, \"S\", \"G\") == 6\nE   AssertionError: assert 5 == 6\nE    +  where 5 = run(['S', 'A', 'G'], [('S', 'A', 1), ('A', 'S', 1), ('A', 'G', 5)], 'S', 'G')"
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[isolated_goal]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[goal_not_reached]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[cycle_without_goal]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_returns_inf[goal_only_outgoing]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_missing_edge_length_raises_key_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_lists_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_visited_nodes_are_not_looked_up_again",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_visited_nodes_are_not_looked_up_again\n    assert result == 6\nE   assert 5 == 6"
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_not_expanded_after_being_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_on_empty_heap_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_distance_of_present_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_absent_node_returns_zero_not_inf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_does_not_modify_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_distinguishes_distinct_nodes_with_equal_values",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap_adds_entry_and_returns_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_nodes_keeps_minimum_at_root",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_with_smaller_distance_updates_without_duplicating",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_overwrites_with_given_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_same_distance_keeps_single_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_existing_node_returns_none",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.82799999999952,
+    "sandbox_error": null,
+    "log_tail": "\nE   AssertionError: assert 5 == 2\nE    +  where 5 = run(['S', 'A', 'G'], [('S', 'G', 5), ('S', 'A', 1), ('A', 'G', 1)], 'S', 'G')\n___________ test_longer_detour_with_smaller_total_beats_direct_edge ____________\ntest_generated.py:96: in test_longer_detour_with_smaller_total_beats_direct_edge\n    assert run(names, edges, \"S\", \"G\") == 3\nE   AssertionError: assert 10 == 3\nE    +  where 10 = run(['S', 'A', 'B', 'G'], [('S', 'G', 10), ('S', 'A', 1), ('A', 'B', 1), ('B', 'G', 1)], 'S', 'G')\n_____________ test_later_cheaper_path_replaces_tentative_distance ______________\ntest_generated.py:102: in test_later_cheaper_path_replaces_tentative_distance\n    assert run(names, edges, \"S\", \"G\") == 3\nE   AssertionError: assert 10 == 3\nE    +  where 10 = run(['S', 'A', 'B', 'G'], [('S', 'G', 10), ('S', 'A', 1), ('S', 'B', 2), ('A', 'G', 2)], 'S', 'G')\n____________ test_equal_cost_alternative_paths_return_common_value _____________\ntest_generated.py:120: in test_equal_cost_alternative_paths_return_common_value\n    assert run(names, edges, \"S\", \"G\") == 3\ntest_generated.py:29: in run\n    return shortest_path_length(length_by_edge, nodes[start], nodes[goal])\nshortest_path_length.py:19: in shortest_path_length\n    insert_or_update(unvisited_nodes,\nshortest_path_length.py:44: in insert_or_update\n    heappush(node_heap, dist_node)\nE   TypeError: '<' not supported between instances of 'Node' and 'Node'\n_______________ test_cycle_back_to_start_does_not_change_result ________________\ntest_generated.py:142: in test_cycle_back_to_start_does_not_change_result\n    assert run(names, edges, \"S\", \"G\") == 6\nE   AssertionError: assert 5 == 6\nE    +  where 5 = run(['S', 'A', 'G'], [('S', 'A', 1), ('A', 'S', 1), ('A', 'G', 5)], 'S', 'G')\n__________________ test_visited_nodes_are_not_looked_up_again __________________\ntest_generated.py:198: in test_visited_nodes_are_not_looked_up_again\n    assert result == 6\nE   assert 5 == 6\n=========================== short test summary info ============================\nFAILED test_generated.py::test_two_edge_path_sums_lengths - AssertionError: a...\nFAILED test_generated.py::test_chain_distance_is_hops_times_weight[2-3] - Ass...\nFAILED test_generated.py::test_chain_distance_is_hops_times_weight[10-1] - As...\nFAILED test_generated.py::test_chain_distance_is_hops_times_weight[50-2] - As...\nFAILED test_generated.py::test_float_lengths_are_summed_exactly - AssertionEr...\nFAILED test_generated.py::test_large_integer_lengths_are_exact - AssertionErr...\nFAILED test_generated.py::test_shorter_indirect_path_beats_direct_edge - Asse...\nFAILED test_generated.py::test_longer_detour_with_smaller_total_beats_direct_edge\nFAILED test_generated.py::test_later_cheaper_path_replaces_tentative_distance\nFAILED test_generated.py::test_equal_cost_alternative_paths_return_common_value\nFAILED test_generated.py::test_cycle_back_to_start_does_not_change_result - A...\nFAILED test_generated.py::test_visited_nodes_are_not_looked_up_again - assert...\n12 failed, 27 passed in 0.56s\n"
+  }
+}

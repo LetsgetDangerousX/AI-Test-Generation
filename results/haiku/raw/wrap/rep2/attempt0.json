@@ -1,0 +1,1962 @@
+{
+  "prompt": "Write a pytest test file for the Python module `wrap`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from wrap import wrap`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nWrap Text\n\nGiven a long string and a column width, break the string on spaces into a list of lines such that each line is no longer than the column width.\n\nInput:\n    text: The starting text.\n    cols: The target column width, i.e. the maximum length of any single line after wrapping.\n\nPrecondition:\n    cols > 0.\n\nOutput:\n    An ordered list of strings, each no longer than the column width, such that the concatenation of the strings returns the original text,\nand such that no word in the original text is broken into two parts unless necessary.  The original amount of spaces are preserved (e.g. spaces\nat the start or end of each line aren't trimmed.),Wrapping Text\n\n## Source of `wrap.py` (line numbers for reference)\n   1 | \n   2 | def wrap(text, cols):\n   3 |     lines = []\n   4 |     while len(text) > cols:\n   5 |         end = text.rfind(' ', 0, cols + 1)\n   6 |         if end == -1:\n   7 |             end = cols\n   8 |         line, text = text[:end], text[end:]\n   9 |         lines.append(line)\n  10 | \n  11 |     lines.append(text)\n  12 |     return lines\n  13 |\n\n## Static analysis\n- def wrap(text, cols) (lines 2-12): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport random\n\nimport pytest\n\nfrom wrap import wrap\n\n\nALPHABET = \"abcdefghijklmnopqrstuvwxyz\"\n\n\n# --- Exact expected outputs -------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        # empty and trivial inputs\n        (\"\", 1, [\"\"]),\n        (\"a\", 1, [\"a\"]),\n        (\"abc\", 3, [\"abc\"]),\n        (\"abc\", 10, [\"abc\"]),\n        # no spaces: hard breaks at exactly cols\n        (\"abcdef\", 5, [\"abcde\", \"f\"]),\n        (\"abcdefghij\", 3, [\"abc\", \"def\", \"ghi\", \"j\"]),\n        (\"abcdefghijklmnop\", 5, [\"abcde\", \"fghij\", \"klmno\", \"p\"]),\n        # simple word breaks\n        (\"hello world\", 6, [\"hello\", \" world\"]),\n        (\"hello world foo\", 7, [\"hello\", \" world\", \" foo\"]),\n        (\"ab cd ef\", 3, [\"ab\", \" cd\", \" ef\"]),\n        (\"aaa bbb ccc ddd\", 7, [\"aaa bbb\", \" ccc\", \" ddd\"]),\n        # boundary: space exactly at index cols is a valid break\n        (\"abc de\", 3, [\"abc\", \" de\"]),\n        (\"abcd e\", 4, [\"abcd\", \" e\"]),\n        (\"abcd efg\", 4, [\"abcd\", \" efg\"]),\n        # boundary: space at index cols+1 is NOT a valid break\n        (\"abcdef g\", 5, [\"abcde\", \"f g\"]),\n        # long word followed by spaced text\n        (\"abcdefgh ij\", 4, [\"abcd\", \"efgh\", \" ij\"]),\n        # spaces preserved, including runs and trailing spaces\n        (\"ab  cd\", 3, [\"ab \", \" cd\"]),\n        (\"ab   \", 2, [\"ab\", \"  \", \" \"]),\n        (\"  ab\", 3, [\" \", \" ab\"]),\n        (\" ab cd\", 3, [\" ab\", \" cd\"]),\n        # longer multi-line paragraph\n        (\n            \"the quick brown fox jumps over the lazy dog\",\n            10,\n            [\"the quick\", \" brown fox\", \" jumps\", \" over the\", \" lazy dog\"],\n        ),\n    ],\n)\ndef test_exact_wrap_output(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n# --- Hard-break behaviour on text without spaces -----------------------------\n\n@pytest.mark.parametrize(\n    \"n, cols\",\n    [(1, 1), (2, 1), (5, 2), (6, 2), (7, 3), (9, 3), (10, 3), (26, 7), (26, 26), (26, 1)],\n)\ndef test_no_spaces_hard_wraps_into_chunks(n, cols):\n    s = ALPHABET[:n]\n    expected = [s[i:i + cols] for i in range(0, n, cols)]\n    assert wrap(s, cols) == expected\n\n\n# --- Boundary: text length relative to cols ----------------------------------\n\n@pytest.mark.parametrize(\"cols\", [1, 2, 3, 5, 10, 100])\ndef test_text_exactly_cols_long_is_single_line(cols):\n    s = ALPHABET[:cols]\n    assert wrap(s, cols) == [s]\n\n\n@pytest.mark.parametrize(\"cols\", [1, 2, 3, 5, 10])\ndef test_text_one_over_cols_splits_into_two(cols):\n    s = ALPHABET[:cols + 1]\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\n\n\ndef test_text_much_shorter_than_cols_unchanged():\n    assert wrap(\"tiny\", 1000) == [\"tiny\"]\n\n\ndef test_large_cols_does_not_alter_spaced_text():\n    s = \"one two three\"\n    assert wrap(s, 10**6) == [s]\n\n\n# --- Return type and independence --------------------------------------------\n\ndef test_returns_list_of_strings():\n    result = wrap(\"hello world foo\", 7)\n    assert isinstance(result, list)\n    assert all(isinstance(line, str) for line in result)\n\n\ndef test_each_call_returns_fresh_list():\n    first = wrap(\"ab cd ef\", 3)\n    first.append(\"garbage\")\n    second = wrap(\"ab cd ef\", 3)\n    assert second == [\"ab\", \" cd\", \" ef\"]\n\n\n# --- Error conditions --------------------------------------------------------\n\ndef test_none_text_raises_type_error():\n    with pytest.raises(TypeError):\n        wrap(None, 5)\n\n\ndef test_non_string_text_raises_type_error():\n    with pytest.raises(TypeError):\n        wrap(12345, 3)\n\n\ndef test_none_cols_raises_type_error():\n    with pytest.raises(TypeError):\n        wrap(\"abc\", None)\n\n\ndef test_string_cols_raises_type_error():\n    with pytest.raises(TypeError):\n        wrap(\"abc\", \"3\")\n\n\n# --- Property-based checks with a fixed seed ---------------------------------\n\ndef _random_single_spaced_text(rng, cols):\n    \"\"\"Words of length 1..cols-1 joined by single spaces.\n\n    Keeping words shorter than cols guarantees every break lands on a space.\n    \"\"\"\n    word_count = rng.randint(1, 30)\n    words = []\n    for _ in range(word_count):\n        length = rng.randint(1, cols - 1)\n        words.append(\"\".join(rng.choice(\"abcxyz\") for _ in range(length)))\n    return \" \".join(words)\n\n\n@pytest.mark.parametrize(\"seed\", range(20))\n@pytest.mark.parametrize(\"cols\", [2, 3, 4, 5, 7, 10, 15])\ndef test_random_single_spaced_text_properties(seed, cols):\n    rng = random.Random(seed * 1000 + cols)\n    text = _random_single_spaced_text(rng, cols)\n    lines = wrap(text, cols)\n\n    # Concatenation restores the original text exactly.\n    assert \"\".join(lines) == text\n\n    # Every line respects the column width.\n    assert all(len(line) <= cols for line in lines)\n\n    # No empty lines are produced for well-formed input.\n    assert all(line for line in lines)\n\n    # Greedy property: a continuation line starts with the separating space,\n    # and the next word would not have fit on the previous line.\n    for i in range(len(lines) - 1):\n        nxt = lines[i + 1]\n        assert nxt.startswith(\" \")\n        next_word = nxt[1:].split(\" \")[0]\n        assert len(lines[i]) + 1 + len(next_word) > cols\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1335,
+    "output_tokens": 19505,
+    "cost_usd": 0.010019300000000002,
+    "duration_seconds": 83.85900000000038,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_exact_wrap_output",
+      "test_no_spaces_hard_wraps_into_chunks",
+      "test_text_exactly_cols_long_is_single_line",
+      "test_text_one_over_cols_splits_into_two",
+      "test_text_much_shorter_than_cols_unchanged",
+      "test_large_cols_does_not_alter_spaced_text",
+      "test_returns_list_of_strings",
+      "test_each_call_returns_fresh_list",
+      "test_none_text_raises_type_error",
+      "test_non_string_text_raises_type_error",
+      "test_none_cols_raises_type_error",
+      "test_string_cols_raises_type_error",
+      "test_random_single_spaced_text_properties"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[-1-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[a-1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc-3-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc-10-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefghij-3-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefghijklmnop-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[hello world-6-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[hello world foo-7-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab cd ef-3-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[aaa bbb ccc ddd-7-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc de-3-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcd e-4-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcd efg-4-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdef g-5-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefgh ij-4-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab  cd-3-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab   -2-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[  ab-3-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ ab cd-3-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[the quick brown fox jumps over the lazy dog-10-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[6-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[9-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_much_shorter_than_cols_unchanged",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cols_does_not_alter_spaced_text",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_strings",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_text_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_text_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-19]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 4.82799999999952,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 37%]\n........................................................................ [ 75%]\n..............................................                           [100%]\n190 passed in 1.51s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[-1-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[a-1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc-3-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc-10-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdef-5-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'f']\nE     \nE     Right contains one more item: 'f'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefghij-3-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc', 'def', 'ghi'] == ['abc', 'def', 'ghi', 'j']\nE     \nE     Right contains one more item: 'j'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefghijklmnop-5-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde', 'fghij', 'klmno'] == ['abcde', 'fg... 'klmno', 'p']\nE     \nE     Right contains one more item: 'p'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[hello world-6-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello'] == ['hello', ' world']\nE     \nE     Right contains one more item: ' world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[hello world foo-7-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello', ' world'] == ['hello', ' world', ' foo']\nE     \nE     Right contains one more item: ' foo'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab cd ef-3-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', ' cd'] == ['ab', ' cd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[aaa bbb ccc ddd-7-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['aaa bbb', ' ccc'] == ['aaa bbb', ' ccc', ' ddd']\nE     \nE     Right contains one more item: ' ddd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abc de-3-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc'] == ['abc', ' de']\nE     \nE     Right contains one more item: ' de'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcd e-4-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd'] == ['abcd', ' e']\nE     \nE     Right contains one more item: ' e'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcd efg-4-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd'] == ['abcd', ' efg']\nE     \nE     Right contains one more item: ' efg'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdef g-5-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'f g']\nE     \nE     Right contains one more item: 'f g'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[abcdefgh ij-4-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd', 'efgh'] == ['abcd', 'efgh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab  cd-3-expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab '] == ['ab ', ' cd']\nE     \nE     Right contains one more item: ' cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ab   -2-expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', '  '] == ['ab', '  ', ' ']\nE     \nE     Right contains one more item: ' '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[  ab-3-expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [' '] == [' ', ' ab']\nE     \nE     Right contains one more item: ' ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[ ab cd-3-expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [' ab'] == [' ab', ' cd']\nE     \nE     Right contains one more item: ' cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_wrap_output[the quick brown fox jumps over the lazy dog-10-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_exact_wrap_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['the quick',..., ' over the'] == ['the quick',..., ' lazy dog']\nE     \nE     Right contains one more item: ' lazy dog'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[1-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['a'] == ['a', 'b']\nE     \nE     Right contains one more item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[5-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['ab', 'cd'] == ['ab', 'cd', 'e']\nE     \nE     Right contains one more item: 'e'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[6-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['ab', 'cd'] == ['ab', 'cd', 'ef']\nE     \nE     Right contains one more item: 'ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[7-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['abc', 'def'] == ['abc', 'def', 'g']\nE     \nE     Right contains one more item: 'g'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[9-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['abc', 'def'] == ['abc', 'def', 'ghi']\nE     \nE     Right contains one more item: 'ghi'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[10-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['abc', 'def', 'ghi'] == ['abc', 'def', 'ghi', 'j']\nE     \nE     Right contains one more item: 'j'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['abcdefg', '...n', 'opqrstu'] == ['abcdefg', '...stu', 'vwxyz']\nE     \nE     Right contains one more item: 'vwxyz'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-26]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert [] == ['abcdefghijklmnopqrstuvwxyz']\nE     \nE     Right contains one more item: 'abcdefghijklmnopqrstuvwxyz'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_spaces_hard_wraps_into_chunks[26-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_no_spaces_hard_wraps_into_chunks\n    assert wrap(s, cols) == expected\nE   AssertionError: assert ['a', 'b', 'c...'e', 'f', ...] == ['a', 'b', 'c...'e', 'f', ...]\nE     \nE     Right contains one more item: 'z'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['ab']\nE     \nE     Right contains one more item: 'ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['abcde']\nE     \nE     Right contains one more item: 'abcde'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['abcdefghij']\nE     \nE     Right contains one more item: 'abcdefghij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_single_line[100]",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_text_exactly_cols_long_is_single_line\n    assert wrap(s, cols) == [s]\nE   AssertionError: assert [] == ['abcdefghijklmnopqrstuvwxyz']\nE     \nE     Right contains one more item: 'abcdefghijklmnopqrstuvwxyz'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_one_over_cols_splits_into_two\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\nE   AssertionError: assert ['a'] == ['a', 'b']\nE     \nE     Right contains one more item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_one_over_cols_splits_into_two\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\nE   AssertionError: assert ['ab'] == ['ab', 'c']\nE     \nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_one_over_cols_splits_into_two\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\nE   AssertionError: assert ['abc'] == ['abc', 'd']\nE     \nE     Right contains one more item: 'd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_one_over_cols_splits_into_two\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\nE   AssertionError: assert ['abcde'] == ['abcde', 'f']\nE     \nE     Right contains one more item: 'f'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_over_cols_splits_into_two[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_one_over_cols_splits_into_two\n    assert wrap(s, cols) == [s[:cols], s[cols:]]\nE   AssertionError: assert ['abcdefghij'] == ['abcdefghij', 'k']\nE     \nE     Right contains one more item: 'k'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_much_shorter_than_cols_unchanged",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_text_much_shorter_than_cols_unchanged\n    assert wrap(\"tiny\", 1000) == [\"tiny\"]\nE   AssertionError: assert [] == ['tiny']\nE     \nE     Right contains one more item: 'tiny'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cols_does_not_alter_spaced_text",
+        "outcome": "failed",
+        "message": "test_generated.py:87: in test_large_cols_does_not_alter_spaced_text\n    assert wrap(s, 10**6) == [s]\nE   AssertionError: assert [] == ['one two three']\nE     \nE     Right contains one more item: 'one two three'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_strings",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_call_returns_fresh_list",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_each_call_returns_fresh_list\n    assert second == [\"ab\", \" cd\", \" ef\"]\nE   AssertionError: assert ['ab', ' cd'] == ['ab', ' cd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_text_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_text_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a c z c y y ...x z y c b z z' == 'a c z c y y ...z y c b z z x'\nE     \nE     Skipping 42 identical leading characters in diff, use -v to show\nE     - z y c b z z x\nE     ?            --\nE     + z y c b z z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b b x z z y ...y c z a y z a' == 'b b x z z y ...c z a y z a z'\nE     \nE     - b b x z z y b a a y c z a y z a z\nE     ?                                --\nE     + b b x z z y b a a y c z a y z a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y z c y a y ...y y c c y a z' == 'y z c y a y ...y c c y a z x'\nE     \nE     Skipping 34 identical leading characters in diff, use -v to show\nE     - y c c y a z x\nE     ?            --\nE     + y c c y a z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a z z z a c' == 'a z z z a c y'\nE     \nE     - a z z z a c y\nE     ?            --\nE     + a z z z a c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x a y a y a ...x a z c y b c' == 'x a y a y a ...a z c y b c x'\nE     \nE     Skipping 46 identical leading characters in diff, use -v to show\nE     - a z c y b c x\nE     ?            --\nE     + a z c y b c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a y x a c c ...c y x c c z b' == 'a y x a c c ...y x c c z b x'\nE     \nE     - a y x a c c c c a x a a x c y x c c z b x\nE     ?                                        --\nE     + a y x a c c c c a x a a x c y x c c z b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a z c z c z ...y a b b b c x' == 'a z c z c z ...a b b b c x a'\nE     \nE     Skipping 36 identical leading characters in diff, use -v to show\nE     - a b b b c x a\nE     ?            --\nE     + a b b b c x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a x a a z x ...x y x y c y x' == 'a x a a z x ...y x y c y x y'\nE     \nE     - a x a a z x c x a z x y x y c y x y\nE     ?                                  --\nE     + a x a a z x c x a z x y x y c y x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x z b y z b ...y b x x c x a' == 'x z b y z b ...b x x c x a z'\nE     \nE     - x z b y z b c a y z y b x x c x a z\nE     ?                                  --\nE     + x z b y z b c a y z y b x x c x a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'z x z a a a y a' == 'z x z a a a y a y'\nE     \nE     - z x z a a a y a y\nE     ?                --\nE     + z x z a a a y a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a z a z c z z z a z b z' == 'a z a z c z z z a z b z y'\nE     \nE     - a z a z c z z z a z b z y\nE     ?                        --\nE     + a z a z c z z z a z b z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'z z c z z c ...b a a x c b z' == 'z z c z z c ...a a x c b z a'\nE     \nE     Skipping 42 identical leading characters in diff, use -v to show\nE     - a a x c b z a\nE     ?            --\nE     + a a x c b z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c x z y c x y x z' == 'c x z y c x y x z x'\nE     \nE     - c x z y c x y x z x\nE     ?                  --\nE     + c x z y c x y x z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y a c x a b b z c c x z c c' == 'y a c x a b ...c c x z c c c'\nE     \nE     - y a c x a b b z c c x z c c c\nE     ?                            --\nE     + y a c x a b b z c c x z c c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert '' == 'b'\nE     \nE     - b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c z b a b x ...x z a c z y x' == 'c z b a b x ...z a c z y x b'\nE     \nE     - c z b a b x y a y x z a c z y x b\nE     ?                                --\nE     + c z b a b x y a y x z a c z y x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c a y b y c z z a z' == 'c a y b y c z z a z y'\nE     \nE     - c a y b y c z z a z y\nE     ?                    --\nE     + c a y b y c z z a z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c x a c a b y x a b z a x z' == 'c x a c a b ...a b z a x z y'\nE     \nE     - c x a c a b y x a b z a x z y\nE     ?                            --\nE     + c x a c a b y x a b z a x z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b' == 'b b'\nE     \nE     - b b\nE     + b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[2-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y a a y b' == 'y a a y b y'\nE     \nE     - y a a y b y\nE     ?          --\nE     + y a a y b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c zy y x yb z yy' == 'c zy y x yb z yy xz'\nE     \nE     - c zy y x yb z yy xz\nE     ?                 ---\nE     + c zy y x yb z yy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bz xy xa ax ... b ca z ac bc' == 'bz xy xa ax ...ca z ac bc xb'\nE     \nE     - bz xy xa ax ya cy z z c z b ca z ac bc xb\nE     ?                                       ---\nE     + bz xy xa ax ya cy z z c z b ca z ac bc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c zx z' == 'c zx z c'\nE     \nE     - c zx z c\nE     ?       --\nE     + c zx z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zb ya c aa z...a b yy bb x a' == 'zb ya c aa z... yy bb x a yy'\nE     \nE     - zb ya c aa z a z a a zx z za b yy bb x a yy\nE     ?                                         ---\nE     + zb ya c aa z a z a a zx z za b yy bb x a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b a z xa c c...x xy a a cy x' == 'b a z xa c c...y a a cy x yx'\nE     \nE     Skipping 40 identical leading characters in diff, use -v to show\nE     - xy a a cy x yx\nE     ?            ---\nE     + xy a a cy x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cy yz yx bb xx' == 'cy yz yx bb xx y'\nE     \nE     - cy yz yx bb xx y\nE     ?               --\nE     + cy yz yx bb xx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cz bx xa a x...y y yc b by y' == 'cz bx xa a x... yc b by y zc'\nE     \nE     Skipping 59 identical leading characters in diff, use -v to show\nE     - y yc b by y zc\nE     ?            ---\nE     + y yc b by y"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'z ac zc y c ...ca z c zz x a' == 'z ac zc y c ...z c zz x a zy'\nE     \nE     Skipping 38 identical leading characters in diff, use -v to show\nE     -  z c zz x a zy\nE     ?            ---\nE     +  z c zz x a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xc c za y ac ay cb' == 'xc c za y ac ay cb cc'\nE     \nE     - xc c za y ac ay cb cc\nE     ?                   ---\nE     + xc c za y ac ay cb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a yb c yc yc...b z yx z yy b' == 'a yb c yc yc... yx z yy b yb'\nE     \nE     Skipping 33 identical leading characters in diff, use -v to show\nE     - z yx z yy b yb\nE     ?            ---\nE     + z yx z yy b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a bx cx xb y...xb ba cz by x' == 'a bx cx xb y... ba cz by x a'\nE     \nE     Skipping 58 identical leading characters in diff, use -v to show\nE     -  ba cz by x a\nE     ?            --\nE     +  ba cz by x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c y x z z x ...xz c a z z xb' == 'c y x z z x ... c a z z xb z'\nE     \nE     Skipping 37 identical leading characters in diff, use -v to show\nE     -  c a z z xb z\nE     ?            --\nE     +  c a z z xb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y y cz yx c ... za a b z c a' == 'y y cz yx c ... a b z c a yz'\nE     \nE     - y y cz yx c yc zx c za a b z c a yz\nE     ?                                 ---\nE     + y y cz yx c yc zx c za a b z c a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b c xy c ab x c y' == 'b c xy c ab x c y xc'\nE     \nE     - b c xy c ab x c y xc\nE     ?                  ---\nE     + b c xy c ab x c y"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b b z cx b a z c x b yc b xz' == 'b b z cx b a... b yc b xz bc'\nE     \nE     - b b z cx b a z c x b yc b xz bc\nE     ?                             ---\nE     + b b z cx b a z c x b yc b xz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c ca c a x x...z a c yz z yz' == 'c ca c a x x... c yz z yz bb'\nE     \nE     Skipping 37 identical leading characters in diff, use -v to show\nE     - a c yz z yz bb\nE     ?            ---\nE     + a c yz z yz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xz by b ax z...b za b bb y c' == 'xz by b ax z...za b bb y c a'\nE     \nE     Skipping 47 identical leading characters in diff, use -v to show\nE     - za b bb y c a\nE     ?            --\nE     + za b bb y c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c zx zy ay z...by x zb bz by' == 'c zx zy ay z... x zb bz by z'\nE     \nE     Skipping 36 identical leading characters in diff, use -v to show\nE     -  x zb bz by z\nE     ?            --\nE     +  x zb bz by"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'z yc y a ax b by zc xy ya z' == 'z yc y a ax ...zc xy ya z zy'\nE     \nE     - z yc y a ax b by zc xy ya z zy\nE     ?                            ---\nE     + z yc y a ax b by zc xy ya z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[3-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bz b c y b c...ax xc by z za' == 'bz b c y b c...xc by z za za'\nE     \nE     Skipping 58 identical leading characters in diff, use -v to show\nE     -  xc by z za za\nE     ?            ---\nE     +  xc by z za"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'az xb a x cab ycc a' == 'az xb a x cab ycc a ba'\nE     \nE     - az xb a x cab ycc a ba\nE     ?                    ---\nE     + az xb a x cab ycc a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'z yzz zbb za...abb y xc a ax' == 'z yzz zbb za...y xc a ax acy'\nE     \nE     - z yzz zbb za zby ay z b abb y xc a ax acy\nE     ?                                      ----\nE     + z yzz zbb za zby ay z b abb y xc a ax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y c z yyb bb...y y c zcy azy' == 'y c z yyb bb... c zcy azy zy'\nE     \nE     Skipping 36 identical leading characters in diff, use -v to show\nE     - y c zcy azy zy\nE     ?            ---\nE     + y c zcy azy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bz z aza y a...czc zca yb cb' == 'bz z aza y a...zca yb cb azz'\nE     \nE     - bz z aza y az x zy z zy z caz czc zca yb cb azz\nE     ?                                            ----\nE     + bz z aza y az x zy z zy z caz czc zca yb cb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cxy x x x yz... b ybc yc a b' == 'cxy x x x yz...bc yc a b abx'\nE     \nE     - cxy x x x yzb x byc a z yby b ybc yc a b abx\nE     ?                                         ----\nE     + cxy x x x yzb x byc a z yby b ybc yc a b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cy bxc b aba...zb cyx baa ca' == 'cy bxc b aba... cyx baa ca a'\nE     \nE     - cy bxc b aba b c zb cyx baa ca a\nE     ?                               --\nE     + cy bxc b aba b c zb cyx baa ca"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cxx cx azz c... z ybz acb cb' == 'cxx cx azz c...ybz acb cb ya'\nE     \nE     Skipping 42 identical leading characters in diff, use -v to show\nE     -  ybz acb cb ya\nE     ?            ---\nE     +  ybz acb cb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'abb c z az' == 'abb c z az bzx'\nE     \nE     - abb c z az bzx\nE     ?           ----\nE     + abb c z az"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zbb zzy acb ...cx b cc xa zz' == 'zbb zzy acb ... b cc xa zz b'\nE     \nE     Skipping 38 identical leading characters in diff, use -v to show\nE     -  b cc xa zz b\nE     ?            --\nE     +  b cc xa zz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xa xa a a cc...yyx xaz y xxy' == 'xa xa a a cc... xaz y xxy zc'\nE     \nE     - xa xa a a cc x a bc y zbx yyx xaz y xxy zc\nE     ?                                        ---\nE     + xa xa a a cc x a bc y zbx yyx xaz y xxy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'za ycz xay b... yx xax c y c' == 'za ycz xay b...xax c y c aby'\nE     \nE     Skipping 43 identical leading characters in diff, use -v to show\nE     - x xax c y c aby\nE     ?            ----\nE     + x xax c y c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b xab xxa ca...yb cc bbc bxa' == 'b xab xxa ca... cc bbc bxa x'\nE     \nE     Skipping 52 identical leading characters in diff, use -v to show\nE     -  cc bbc bxa x\nE     ?            --\nE     +  cc bbc bxa"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'c ya cz zb y...xx a cxa x xx' == 'c ya cz zb y... a cxa x xx c'\nE     \nE     - c ya cz zb yyy ba bxx a cxa x xx c\nE     ?                                 --\nE     + c ya cz zb yyy ba bxx a cxa x xx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zy z cx cab ...ab xc bby bzy' == 'zy z cx cab ... xc bby bzy x'\nE     \nE     - zy z cx cab bxx zba a cab xc bby bzy x\nE     ?                                     --\nE     + zy z cx cab bxx zba a cab xc bby bzy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yz az x cxx ya cb' == 'yz az x cxx ya cb zy'\nE     \nE     - yz az x cxx ya cb zy\nE     ?                  ---\nE     + yz az x cxx ya cb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zxy xbz' == 'zxy xbz xbx'\nE     \nE     - zxy xbz xbx\nE     ?        ----\nE     + zxy xbz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y a a xx' == 'y a a xx ay'\nE     \nE     - y a a xx ay\nE     ?         ---\nE     + y a a xx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xca z zbc bc za x xa b' == 'xca z zbc bc za x xa b xby'\nE     \nE     - xca z zbc bc za x xa b xby\nE     ?                       ----\nE     + xca z zbc bc za x xa b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'baa ayb zy c... z zyc zx yxa' == 'baa ayb zy c...yc zx yxa x c'\nE     \nE     - baa ayb zy c yya cy zc a z zyc zx yxa x c\nE     ?                                      ----\nE     + baa ayb zy c yya cy zc a z zyc zx yxa"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[4-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zb ax azy b xx yxb a b' == 'zb ax azy b xx yxb a b xxc'\nE     \nE     - zb ax azy b xx yxb a b xxc\nE     ?                       ----\nE     + zb ax azy b xx yxb a b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zcz x za ac ... c bbca cyy y' == 'zcz x za ac ...bca cyy y acc'\nE     \nE     Skipping 49 identical leading characters in diff, use -v to show\nE     -  bbca cyy y acc\nE     ?            ----\nE     +  bbca cyy y"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yxyz cyz xa ...yx xcyc a yxc' == 'yxyz cyz xa ...cyc a yxc yby'\nE     \nE     Skipping 43 identical leading characters in diff, use -v to show\nE     -  xcyc a yxc yby\nE     ?            ----\nE     +  xcyc a yxc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a bxzx b cxa...a acxz xb zba' == 'a bxzx b cxa...cxz xb zba yb'\nE     \nE     Skipping 38 identical leading characters in diff, use -v to show\nE     - acxz xb zba yb\nE     ?            ---\nE     + acxz xb zba"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x xba za xaz...bzy aaxx yzax' == 'x xba za xaz...axx yzax xcbc'\nE     \nE     Skipping 73 identical leading characters in diff, use -v to show\nE     - y aaxx yzax xcbc\nE     ?            -----\nE     + y aaxx yzax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zy b ayy b b... x x cy z ycy' == 'zy b ayy b b... cy z ycy acb'\nE     \nE     Skipping 84 identical leading characters in diff, use -v to show\nE     -  x cy z ycy acb\nE     ?            ----\nE     +  x cy z ycy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ab xccb b z z ya' == 'ab xccb b z z ya b'\nE     \nE     - ab xccb b z z ya b\nE     ?                 --\nE     + ab xccb b z z ya"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xzx yb yzxa bcyc xa aax' == 'xzx yb yzxa bcyc xa aax zac'\nE     \nE     - xzx yb yzxa bcyc xa aax zac\nE     ?                        ----\nE     + xzx yb yzxa bcyc xa aax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yaa c ccb bc...x cyzx cycx y' == 'yaa c ccb bc...x cycx y zyyz'\nE     \nE     Skipping 36 identical leading characters in diff, use -v to show\nE     - cyzx cycx y zyyz\nE     ?            -----\nE     + cyzx cycx y"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zzx xx y ax' == 'zzx xx y ax cy'\nE     \nE     - zzx xx y ax cy\nE     ?            ---\nE     + zzx xx y ax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'acay b caz c... a xy yyc ybc' == 'acay b caz c...xy yyc ybc bx'\nE     \nE     - acay b caz cxz y byyx yx a xy yyc ybc bx\nE     ?                                      ---\nE     + acay b caz cxz y byyx yx a xy yyc ybc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'acxc c c b b... x bac zyz zx' == 'acxc c c b b...c zyz zx ax y'\nE     \nE     Skipping 69 identical leading characters in diff, use -v to show\nE     -  bac zyz zx ax y\nE     ?            -----\nE     +  bac zyz zx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zx z ayxc cy... aybc zza axy' == 'zx z ayxc cy...c zza axy cax'\nE     \nE     Skipping 50 identical leading characters in diff, use -v to show\nE     - ybc zza axy cax\nE     ?            ----\nE     + ybc zza axy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'za' == 'za xazc'\nE     \nE     - za xazc\nE     + za"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zb baby bax ...c ac yz z b b' == 'zb baby bax ... yz z b b yba'\nE     \nE     Skipping 65 identical leading characters in diff, use -v to show\nE     - ac yz z b b yba\nE     ?            ----\nE     + ac yz z b b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'aycc bbx b x...cxa x bzy yza' == 'aycc bbx b x...x bzy yza yab'\nE     \nE     Skipping 84 identical leading characters in diff, use -v to show\nE     - a x bzy yza yab\nE     ?            ----\nE     + a x bzy yza"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'abab c caxb ...b byxa yy bzc' == 'abab c caxb ...xa yy bzc czy'\nE     \nE     Skipping 60 identical leading characters in diff, use -v to show\nE     - byxa yy bzc czy\nE     ?            ----\nE     + byxa yy bzc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'baab a b x z...z cbac abb cc' == 'baab a b x z...bac abb cc xc'\nE     \nE     Skipping 83 identical leading characters in diff, use -v to show\nE     - cbac abb cc xc\nE     ?            ---\nE     + cbac abb cc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bcba b' == 'bcba b zxxa'\nE     \nE     - bcba b zxxa\nE     + bcba b"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zyy bzx xa a...ya xx aa xbcb' == 'zyy bzx xa a...x aa xbcb zzy'\nE     \nE     Skipping 42 identical leading characters in diff, use -v to show\nE     -  xx aa xbcb zzy\nE     ?            ----\nE     +  xx aa xbcb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[5-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xyy cy zxy a...yaz zaac azxc' == 'xyy cy zxy a...z zaac azxc b'\nE     \nE     Skipping 35 identical leading characters in diff, use -v to show\nE     - z zaac azxc b\nE     ?            --\nE     + z zaac azxc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xz a acyay a...zyayyx b y cx' == 'xz a acyay a...yyx b y cx ya'\nE     \nE     - xz a acyay aa xaba xayab zyayyx b y cx ya\nE     ?                                       ---\nE     + xz a acyay aa xaba xayab zyayyx b y cx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y cz bbyazb ...c yxzbbc z ca' == 'y cz bbyazb ...c z ca zxxxca'\nE     \nE     Skipping 120 identical leading characters in diff, use -v to show\nE     - yxzbbc z ca zxxxca\nE     ?            -------\nE     + yxzbbc z ca"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'axyzcb zbzaa xcyc a czzzyz' == 'axyzcb zbzaa...czzzyz cxx aa'\nE     \nE     - axyzcb zbzaa xcyc a czzzyz cxx aa\nE     ?                           -------\nE     + axyzcb zbzaa xcyc a czzzyz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xyx bacx cac...xz xaxyb zbab' == 'xyx bacx cac...yb zbab bzxzb'\nE     \nE     Skipping 74 identical leading characters in diff, use -v to show\nE     -  xaxyb zbab bzxzb\nE     ?            ------\nE     +  xaxyb zbab"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bbx x zbbxx yyaxab ccaayz' == 'bbx x zbbxx ...ccaayz zzbbay'\nE     \nE     - bbx x zbbxx yyaxab ccaayz zzbbay\nE     ?                          -------\nE     + bbx x zbbxx yyaxab ccaayz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yzy xay cc bczzya' == 'yzy xay cc bczzya cb'\nE     \nE     - yzy xay cc bczzya cb\nE     ?                  ---\nE     + yzy xay cc bczzya"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ycx xzyxc z ... y xzcc xacya' == 'ycx xzyxc z ...c xacya ybacy'\nE     \nE     Skipping 33 identical leading characters in diff, use -v to show\nE     -  xzcc xacya ybacy\nE     ?            ------\nE     +  xzcc xacya"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ccyza ybx xx... yca ca xabcy' == 'ccyza ybx xx...ca xabcy cb b'\nE     \nE     Skipping 78 identical leading characters in diff, use -v to show\nE     - ca ca xabcy cb b\nE     ?            -----\nE     + ca ca xabcy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b xybxaa a y...z acyzcb abax' == 'b xybxaa a y...cb abax ycazc'\nE     \nE     Skipping 65 identical leading characters in diff, use -v to show\nE     - acyzcb abax ycazc\nE     ?            ------\nE     + acyzcb abax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'b bzcaxc zb ...abb za ccbyyz' == 'b bzcaxc zb ... ccbyyz cyacz'\nE     \nE     Skipping 39 identical leading characters in diff, use -v to show\nE     - b za ccbyyz cyacz\nE     ?            ------\nE     + b za ccbyyz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'byb xcx by az z a c cyzy' == 'byb xcx by az z a c cyzy yay'\nE     \nE     - byb xcx by az z a c cyzy yay\nE     ?                         ----\nE     + byb xcx by az z a c cyzy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bxaybc xyyba...cz acxc abxyc' == 'bxaybc xyyba... abxyc xy b x'\nE     \nE     Skipping 33 identical leading characters in diff, use -v to show\nE     -  acxc abxyc xy b x\nE     ?            -------\nE     +  acxc abxyc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cccx y zacyc...cyaccb zxca z' == 'cccx y zacyc...cb zxca z ccx'\nE     \nE     Skipping 40 identical leading characters in diff, use -v to show\nE     - accb zxca z ccx\nE     ?            ----\nE     + accb zxca z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x yyb y y xzyzyy zczz' == 'x yyb y y xzyzyy zczz zayxyc'\nE     \nE     - x yyb y y xzyzyy zczz zayxyc\nE     ?                      -------\nE     + x yyb y y xzyzyy zczz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xxa acbcb xz...xayyy ba aaya' == 'xxa acbcb xz...a aaya azbybz'\nE     \nE     Skipping 95 identical leading characters in diff, use -v to show\nE     - yyy ba aaya azbybz\nE     ?            -------\nE     + yyy ba aaya"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yyycb cazzyy xbycx' == 'yyycb cazzyy xbycx y c'\nE     \nE     - yyycb cazzyy xbycx y c\nE     ?                   ----\nE     + yyycb cazzyy xbycx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bayyx byx ca...yaa xyyxby zc' == 'bayyx byx ca...xby zc xzby z'\nE     \nE     Skipping 113 identical leading characters in diff, use -v to show\nE     - a xyyxby zc xzby z\nE     ?            -------\nE     + a xyyxby zc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y b azax xby... yc zxx yxxcc' == 'y b azax xby... yxxcc yccbxz'\nE     \nE     Skipping 34 identical leading characters in diff, use -v to show\nE     - c zxx yxxcc yccbxz\nE     ?            -------\nE     + c zxx yxxcc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bxybcb byxcb...yz c bcccba c' == 'bxybcb byxcb...cccba c caaca'\nE     \nE     Skipping 81 identical leading characters in diff, use -v to show\nE     -  c bcccba c caaca\nE     ?            ------\nE     +  c bcccba c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[7-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cy a bcy a cxbbb' == 'cy a bcy a cxbbb xx'\nE     \nE     - cy a bcy a cxbbb xx\nE     ?                 ---\nE     + cy a bcy a cxbbb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x yabxxczb y...x bcx xbzcbyy' == 'x yabxxczb y...x xbzcbyy acx'\nE     \nE     Skipping 80 identical leading characters in diff, use -v to show\nE     - bcx xbzcbyy acx\nE     ?            ----\nE     + bcx xbzcbyy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yaxx bbxzbaz...x yybccx abxa' == 'yaxx bbxzbaz...abxa zbxzbabz'\nE     \nE     Skipping 123 identical leading characters in diff, use -v to show\nE     - yybccx abxa zbxzbabz\nE     + yybccx abxa"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xbzyxxcb ybcy xxbyzxcbb' == 'xbzyxxcb ybc...cbb c bzybbyc'\nE     \nE     - xbzyxxcb ybcy xxbyzxcbb c bzybbyc\nE     ?                        ----------\nE     + xbzyxxcb ybcy xxbyzxcbb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'czzcyyabx xz... cxa babayaba' == 'czzcyyabx xz... babayaba ccz'\nE     \nE     Skipping 123 identical leading characters in diff, use -v to show\nE     - xa babayaba ccz\nE     ?            ----\nE     + xa babayaba"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cyc x byxbyc...xab y bcazxyc' == 'cyc x byxbyc...bcazxyc baa b'\nE     \nE     Skipping 107 identical leading characters in diff, use -v to show\nE     - b y bcazxyc baa b\nE     ?            ------\nE     + b y bcazxyc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'x zzyb xaycx...c yyc bzcxcac' == 'x zzyb xaycx... bzcxcac xbyz'\nE     \nE     Skipping 38 identical leading characters in diff, use -v to show\nE     - yyc bzcxcac xbyz\nE     ?            -----\nE     + yyc bzcxcac"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'babb zbbyzbz...acxxa xxacaxb' == 'babb zbbyzbz... xxacaxb axxa'\nE     \nE     Skipping 56 identical leading characters in diff, use -v to show\nE     - xxa xxacaxb axxa\nE     ?            -----\nE     + xxa xxacaxb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yc cayaxaza ...yzaxcc bxcz x' == 'yc cayaxaza ...bxcz x aaczxx'\nE     \nE     Skipping 138 identical leading characters in diff, use -v to show\nE     - axcc bxcz x aaczxx\nE     ?            -------\nE     + axcc bxcz x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bb cazy zyyb yzbx z xxz z' == 'bb cazy zyyb...xxz z byyxccz'\nE     \nE     - bb cazy zyyb yzbx z xxz z byyxccz\nE     ?                          --------\nE     + bb cazy zyyb yzbx z xxz z"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zzbx b zczzzacz' == 'zzbx b zczzzacz bza'\nE     \nE     - zzbx b zczzzacz bza\nE     ?                ----\nE     + zzbx b zczzzacz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'acccb zzzzba...xbx xyy aabzc' == 'acccb zzzzba...bzc zcxcazaxx'\nE     \nE     Skipping 80 identical leading characters in diff, use -v to show\nE     - x xyy aabzc zcxcazaxx\nE     + x xyy aabzc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ybxcb bayzbx...yaa yczzz zbb' == 'ybxcb bayzbx...z zbb yzy bzx'\nE     \nE     Skipping 56 identical leading characters in diff, use -v to show\nE     - a yczzz zbb yzy bzx\nE     + a yczzz zbb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yyabc bczyyy...bzay zcxxzayy' == 'yyabc bczyyy...xzayy yybycxx'\nE     \nE     Skipping 51 identical leading characters in diff, use -v to show\nE     - ay zcxxzayy yybycxx\nE     + ay zcxxzayy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zaz zbybzyaa...acbacxbx cyxy' == 'zaz zbybzyaa...yxy azbyczb a'\nE     \nE     Skipping 67 identical leading characters in diff, use -v to show\nE     - bacxbx cyxy azbyczb a\nE     + bacxbx cyxy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'a axaxzayx b...aaxbc zzy xax' == 'a axaxzayx b...zzy xax xb yb'\nE     \nE     Skipping 62 identical leading characters in diff, use -v to show\nE     - xbc zzy xax xb yb\nE     ?            ------\nE     + xbc zzy xax"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'czb zxxzc zc... xbaxy zbyzaa' == 'czb zxxzc zc...yzaa ybyycbcx'\nE     \nE     Skipping 41 identical leading characters in diff, use -v to show\nE     - baxy zbyzaa ybyycbcx\nE     + baxy zbyzaa"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zxzbxcbx bzx...aac xcxbzybzc' == 'zxzbxcbx bzx...bzc bbxab yyz'\nE     \nE     Skipping 75 identical leading characters in diff, use -v to show\nE     - c xcxbzybzc bbxab yyz\nE     + c xcxbzybzc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xaczcx ab zz...z az cxyxcxzy' == 'xaczcx ab zz...cxyxcxzy cyba'\nE     \nE     Skipping 86 identical leading characters in diff, use -v to show\nE     - az cxyxcxzy cyba\nE     ?            -----\nE     + az cxyxcxzy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'za cyyczxbb ...ayzzbb ccybac' == 'za cyyczxbb ...bac azxz xyax'\nE     \nE     - za cyyczxbb yba yayzzbb ccybac azxz xyax\nE     ?                               ----------\nE     + za cyyczxbb yba yayzzbb ccybac"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[10-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert '' == 'a'\nE     \nE     - a"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-0]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'y abbaazbzcb...bbybyzzacyxba' == 'y abbaazbzcb...byzzacyxba xa'\nE     \nE     Skipping 53 identical leading characters in diff, use -v to show\nE     - ybyzzacyxba xa\nE     ?            ---\nE     + ybyzzacyxba"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cxyzzxcxyzcxz ayzaxxxycz' == 'cxyzzxcxyzcx...bzbcabyxya cx'\nE     \nE     - cxyzzxcxyzcxz ayzaxxxycz zbzbcabyxya cx\nE     ?                         ---------------\nE     + cxyzzxcxyzcxz ayzaxxxycz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'zz b zzazyxb...yazcyaycyzczy' == 'zz b zzazyxb... z cacbzxcayc'\nE     \nE     Skipping 159 identical leading characters in diff, use -v to show\nE     - zcyaycyzczy y z cacbzxcayc\nE     + zcyaycyzczy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ycaaxzzxxyxx...z xyzacaabyzz' == 'ycaaxzzxxyxx...abyzz bbyccyb'\nE     \nE     Skipping 196 identical leading characters in diff, use -v to show\nE     - xyzacaabyzz bbyccyb\nE     + xyzacaabyzz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cabcxabb czy... czyazcxb yyc' == 'cabcxabb czy... yyc ayacccab'\nE     \nE     Skipping 164 identical leading characters in diff, use -v to show\nE     - zyazcxb yyc ayacccab\nE     + zyazcxb yyc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'axaazzax cya...cbaxacybzxxyx' == 'axaazzax cya...yx zxxc cbc y'\nE     \nE     Skipping 78 identical leading characters in diff, use -v to show\nE     - axacybzxxyx zxxc cbc y\nE     + axacybzxxyx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-6]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'bbayyabcc yy...zacxx azyyzxb' == 'bbayyabcc yy...zxczbx cazcyc'\nE     \nE     Skipping 209 identical leading characters in diff, use -v to show\nE     - cxx azyyzxb yzxczbx cazcyc\nE     + cxx azyyzxb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'byccyyaaycay... cz cbbyxabcz' == 'byccyyaaycay... xcbxyyyay xc'\nE     \nE     Skipping 33 identical leading characters in diff, use -v to show\nE     - z cbbyxabcz xcbxyyyay xc\nE     + z cbbyxabcz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ybabaxxcbcz' == 'ybabaxxcbcz bcxxbc yxxx'\nE     \nE     - ybabaxxcbcz bcxxbc yxxx\nE     + ybabaxxcbcz"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'acacyazzcyac...yyxz xbyzyb x' == 'acacyazzcyac... x xcxzaaxacx'\nE     \nE     Skipping 140 identical leading characters in diff, use -v to show\nE     - xz xbyzyb x xcxzaaxacx\nE     + xz xbyzyb x"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'byyyxcbybcza...bcczy cccaaxx' == 'byyyxcbybcza... zybayyxxczby'\nE     \nE     - byyyxcbybczaab xyaxbbaxaaxx xbcczy cccaaxx zybayyxxczby\nE     ?                                           -------------\nE     + byyyxcbybczaab xyaxbbaxaaxx xbcczy cccaaxx"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'xzyxzyxayba ...zayybyxaxaxya' == 'xzyxzyxayba ...byxaxaxya aya'\nE     \nE     Skipping 76 identical leading characters in diff, use -v to show\nE     - yybyxaxaxya aya\nE     ?            ----\nE     + yybyxaxaxya"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-12]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'byacccyyxbxx...xxzxzxxybaaby' == 'byacccyyxbxx...baaby zzzaa y'\nE     \nE     Skipping 80 identical leading characters in diff, use -v to show\nE     - zxzxxybaaby zzzaa y\nE     + zxzxxybaaby"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-13]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'baccyzaxabbb...zc aybcyzzy c' == 'baccyzaxabbb...yzzy c yaaazx'\nE     \nE     Skipping 168 identical leading characters in diff, use -v to show\nE     -  aybcyzzy c yaaazx\nE     ?            -------\nE     +  aybcyzzy c"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-14]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'byxcxxxxzba ...y cycczz zcyc' == 'byxcxxxxzba ...acyzxxxxxycby'\nE     \nE     Skipping 70 identical leading characters in diff, use -v to show\nE     - cycczz zcyc acyzxxxxxycby\nE     + cycczz zcyc"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-15]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'czz y xz yxa...cxcbcbcxxycxb' == 'czz y xz yxa...xycxb y bbyac'\nE     \nE     Skipping 133 identical leading characters in diff, use -v to show\nE     - cbcbcxxycxb y bbyac\nE     + cbcbcxxycxb"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-16]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'yyzzxxcaabxz...bcz xxzzyycaa' == 'yyzzxxcaabxz...axzazcabybzxa'\nE     \nE     Skipping 104 identical leading characters in diff, use -v to show\nE     - z xxzzyycaa axzazcabybzxa\nE     + z xxzzyycaa"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-17]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'cczca xz a bxy' == 'cczca xz a bxy cz zyxzbbybba'\nE     \nE     - cczca xz a bxy cz zyxzbbybba\nE     + cczca xz a bxy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'aaabyczzbcza...b byyzaczcyyy' == 'aaabyczzbcza...bzbyayyzzyxcx'\nE     \nE     Skipping 63 identical leading characters in diff, use -v to show\nE     - byyzaczcyyy bbzbyayyzzyxcx\nE     + byyzaczcyyy"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_single_spaced_text_properties[15-19]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_random_single_spaced_text_properties\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'ayycyaya ccb...cxcaabcyzaazb' == 'ayycyaya ccb...b bbaacabbyxy'\nE     \nE     Skipping 117 identical leading characters in diff, use -v to show\nE     - caabcyzaazb bbaacabbyxy\nE     + caabcyzaazb"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 10.765999999999622,
+    "sandbox_error": null,
+    "log_tail": "est_random_single_spaced_text_properties[10-3] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-4] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-5] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-6] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-7] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-8] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-9] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-10] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-11] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-12] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-13] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-14] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-15] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-16] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-17] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-18] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[10-19] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-0] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-1] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-2] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-3] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-4] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-5] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-6] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-7] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-8] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-9] - A...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-10] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-11] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-12] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-13] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-14] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-15] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-16] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-17] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-18] - ...\nFAILED test_generated.py::test_random_single_spaced_text_properties[15-19] - ...\n185 failed, 5 passed in 6.76s\n"
+  }
+}

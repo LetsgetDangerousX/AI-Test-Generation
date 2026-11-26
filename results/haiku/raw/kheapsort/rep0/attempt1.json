@@ -1,0 +1,672 @@
+{
+  "prompt": "Write a pytest test file for the Python module `kheapsort`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from kheapsort import kheapsort`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nK-Heapsort\nk-heapsort\n\nSorts an almost-sorted array, wherein every element is no more than k units from its sorted position, in O(n log k) time.\n\nInput:\n    arr: A list of ints\n    k: an int indicating the maximum displacement of an element in arr from its final sorted location\n\nPreconditions:\n    The elements of arr are unique.\n    Each element in arr is at most k places from its sorted position.\n\nOutput:\n    A generator that yields the elements of arr in sorted order\n\nExample:\n    >>> list(kheapsort([3, 2, 1, 5, 4], 2))\n    [1, 2, 3, 4, 5]\n    >>> list(kheapsort([5, 4, 3, 2, 1], 4))\n    [1, 2, 3, 4, 5]\n    >>> list(kheapsort([1, 2, 3, 4, 5], 0))\n    [1, 2, 3, 4, 5]\n\n## Source of `kheapsort.py` (line numbers for reference)\n   1 | \n   2 | def kheapsort(arr, k):\n   3 |     import heapq\n   4 | \n   5 |     heap = arr[:k]\n   6 |     heapq.heapify(heap)\n   7 | \n   8 |     for x in arr[k:]:\n   9 |         yield heapq.heappushpop(heap, x)\n  10 | \n  11 |     while heap:\n  12 |         yield heapq.heappop(heap)\n  13 |\n\n## Static analysis\n- def kheapsort(arr, k) (lines 2-12): 0 branch point(s); 2 loop(s); generator (returns an iterator; use list(...) to compare)\n\n## Your previous test file\n```python\nimport inspect\nimport random\nimport types\n\nimport pytest\n\nfrom kheapsort import kheapsort\n\n\ndef _make_k_almost_sorted(n, k, seed):\n    \"\"\"Return (almost_sorted, sorted_vals) where each element is at most k\n    places from its sorted position. Built by shuffling disjoint blocks of\n    size k+1 in a sorted list, so displacement never exceeds k.\"\"\"\n    rng = random.Random(seed)\n    sorted_vals = sorted(rng.sample(range(-10_000, 10_000), n))\n    out = []\n    for start in range(0, n, k + 1):\n        block = sorted_vals[start:start + k + 1]\n        rng.shuffle(block)\n        out.extend(block)\n    return out, sorted_vals\n\n\n# ---------------------------------------------------------------------------\n# Examples from the specification\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([3, 2, 1, 5, 4], 2, [1, 2, 3, 4, 5]),\n        ([5, 4, 3, 2, 1], 4, [1, 2, 3, 4, 5]),\n        ([1, 2, 3, 4, 5], 0, [1, 2, 3, 4, 5]),\n    ],\n)\ndef test_spec_examples(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Empty and single-element inputs\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", [0, 1, 2, 10])\ndef test_empty_input_yields_nothing(k):\n    assert list(kheapsort([], k)) == []\n\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([7], 0, [7]),\n        ([7], 1, [7]),\n        ([7], 5, [7]),\n        ([-3], 0, [-3]),\n    ],\n)\ndef test_single_element(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# k = 0 : input is already sorted, output must equal input\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr\",\n    [\n        [1, 2],\n        [1, 2, 3, 4, 5],\n        [-5, -1, 0, 3, 9],\n        list(range(100)),\n    ],\n)\ndef test_k_zero_on_sorted_input_is_identity(arr):\n    assert list(kheapsort(arr, 0)) == arr\n\n\n# ---------------------------------------------------------------------------\n# k >= len(arr): heap holds everything, so output is fully sorted\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([3, 1, 2], 3, [1, 2, 3]),\n        ([3, 1, 2], 4, [1, 2, 3]),\n        ([3, 1, 2], 10, [1, 2, 3]),\n        ([9, -4, 0, 7], 100, [-4, 0, 7, 9]),\n    ],\n)\ndef test_k_at_least_length_sorts_fully(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Small hand-picked displacement boundaries\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        # adjacent swaps, displacement 1\n        ([2, 1, 4, 3, 6, 5], 1, [1, 2, 3, 4, 5, 6]),\n        # element 1 at index 2 needs displacement exactly 2\n        ([2, 3, 1], 2, [1, 2, 3]),\n        # element 1 at index 3 needs displacement exactly 3\n        ([3, 4, 5, 1, 2], 3, [1, 2, 3, 4, 5]),\n        # element 5 at index 0 needs displacement exactly 4 (= n-1)\n        ([5, 1, 2, 3, 4], 4, [1, 2, 3, 4, 5]),\n        # element 1 at last index needs displacement exactly n-1\n        ([2, 3, 4, 5, 1], 4, [1, 2, 3, 4, 5]),\n        # two elements each displaced by k\n        ([4, 5, 1, 2, 3], 3, [1, 2, 3, 4, 5]),\n        # negative and large magnitudes\n        ([-1, -3, -2, 10**12, 10**12 - 1], 2, [-3, -2, -1, 10**12 - 1, 10**12]),\n    ],\n)\ndef test_displacement_boundaries(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Generated almost-sorted inputs with exact displacement k\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", range(0, 8))\ndef test_generated_inputs_for_each_small_k(k):\n    arr, expected = _make_k_almost_sorted(n=40, k=k, seed=100 + k)\n    assert list(kheapsort(arr, k)) == expected\n\n\n@pytest.mark.parametrize(\n    \"n, k\",\n    [\n        (1, 0),\n        (2, 1),\n        (10, 0),\n        (10, 1),\n        (10, 3),\n        (10, 9),\n        (50, 7),\n        (200, 1),\n        (200, 199),\n        (1000, 30),\n    ],\n)\ndef test_generated_inputs_across_sizes(n, k):\n    arr, expected = _make_k_almost_sorted(n=n, k=k, seed=n * 31 + k)\n    assert list(kheapsort(arr, k)) == expected\n\n\ndef test_generator_helper_respects_precondition():\n    # Sanity check on the test helper itself: every element is at most k\n    # places from its sorted position.\n    k = 5\n    arr, sorted_vals = _make_k_almost_sorted(n=60, k=k, seed=42)\n    pos = {v: i for i, v in enumerate(sorted_vals)}\n    for i, v in enumerate(arr):\n        assert abs(i - pos[v]) <= k\n\n\n# ---------------------------------------------------------------------------\n# Output properties\n# ---------------------------------------------------------------------------\n\ndef test_output_length_matches_input_length():\n    arr, _ = _make_k_almost_sorted(n=75, k=6, seed=9)\n    assert len(list(kheapsort(arr, 6))) == 75\n\n\ndef test_output_is_permutation_of_input():\n    arr, _ = _make_k_almost_sorted(n=75, k=6, seed=11)\n    assert sorted(kheapsort(arr, 6)) == sorted(arr)\n\n\ndef test_output_is_strictly_increasing():\n    arr, _ = _make_k_almost_sorted(n=300, k=12, seed=13)\n    out = list(kheapsort(arr, 12))\n    assert all(a < b for a, b in zip(out, out[1:]))\n\n\ndef test_returns_generator():\n    result = kheapsort([1, 2, 3], 0)\n    assert inspect.isgenerator(result)\n    assert isinstance(result, types.GeneratorType)\n\n\ndef test_generator_is_its_own_iterator():\n    gen = kheapsort([2, 1], 1)\n    assert iter(gen) is gen\n\n\ndef test_yields_incrementally():\n    gen = kheapsort([3, 2, 1, 5, 4], 2)\n    assert next(gen) == 1\n    assert next(gen) == 2\n    assert next(gen) == 3\n    assert next(gen) == 4\n    assert next(gen) == 5\n    with pytest.raises(StopIteration):\n        next(gen)\n\n\ndef test_exhausted_generator_stays_exhausted():\n    gen = kheapsort([1], 0)\n    assert list(gen) == [1]\n    assert list(gen) == []\n\n\ndef test_input_list_is_not_mutated():\n    arr = [3, 2, 1, 5, 4]\n    snapshot = list(arr)\n    list(kheapsort(arr, 2))\n    assert arr == snapshot\n\n\ndef test_input_list_not_mutated_for_k_zero_and_large_k():\n    arr = [1, 2, 3]\n    snapshot = list(arr)\n    list(kheapsort(arr, 0))\n    list(kheapsort(arr, 50))\n    assert arr == snapshot\n\n\ndef test_two_generators_are_independent():\n    arr = [2, 1, 4, 3]\n    g1 = kheapsort(arr, 1)\n    g2 = kheapsort(arr, 1)\n    assert next(g1) == 1\n    assert list(g2) == [1, 2, 3, 4]\n    assert list(g1) == [2, 3, 4]\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_none_input_raises_type_error_on_iteration():\n    with pytest.raises(TypeError):\n        list(kheapsort(None, 0))\n\n\ndef test_non_sequence_input_raises_type_error():\n    with pytest.raises(TypeError):\n        list(kheapsort(5, 0))\n\n\n@pytest.mark.parametrize(\"bad_k\", [\"2\", 2.0, None])\ndef test_non_int_k_raises_type_error(bad_k):\n    with pytest.raises(TypeError):\n        list(kheapsort([3, 1, 2], bad_k))\n\n\n# ---------------------------------------------------------------------------\n# Larger input (still fast)\n# ---------------------------------------------------------------------------\n\ndef test_large_input_with_moderate_k():\n    arr, expected = _make_k_almost_sorted(n=20_000, k=100, seed=2024)\n    assert list(kheapsort(arr, 100)) == expected\n```\n\n## Execution feedback\nThe previous file was run against the implementation above, which is assumed to be correct. A test that fails or errors on it has a wrong expectation or misuses the API: fix it or remove it. Keep the tests that pass. Then add tests that exercise the uncovered lines and branches listed below.\n\nResults: 60 of 61 tests passed.\n\n- test_generated.py::test_non_int_k_raises_type_error[None]: FAILED\ntest_generated.py:251: in test_non_int_k_raises_type_error\n    with pytest.raises(TypeError):\nE   Failed: DID NOT RAISE <class 'TypeError'>\n\nCoverage of the passing tests: 100% of lines, 100% of branches.\n\nReturn the complete revised test file.",
+  "response": {
+    "text": "```python\nimport inspect\nimport random\nimport types\n\nimport pytest\n\nfrom kheapsort import kheapsort\n\n\ndef _make_k_almost_sorted(n, k, seed):\n    \"\"\"Return (almost_sorted, sorted_vals) where each element is at most k\n    places from its sorted position. Built by shuffling disjoint blocks of\n    size k+1 in a sorted list, so displacement never exceeds k.\"\"\"\n    rng = random.Random(seed)\n    sorted_vals = sorted(rng.sample(range(-10_000, 10_000), n))\n    out = []\n    for start in range(0, n, k + 1):\n        block = sorted_vals[start:start + k + 1]\n        rng.shuffle(block)\n        out.extend(block)\n    return out, sorted_vals\n\n\n# ---------------------------------------------------------------------------\n# Examples from the specification\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([3, 2, 1, 5, 4], 2, [1, 2, 3, 4, 5]),\n        ([5, 4, 3, 2, 1], 4, [1, 2, 3, 4, 5]),\n        ([1, 2, 3, 4, 5], 0, [1, 2, 3, 4, 5]),\n    ],\n)\ndef test_spec_examples(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Empty and single-element inputs\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", [0, 1, 2, 10])\ndef test_empty_input_yields_nothing(k):\n    assert list(kheapsort([], k)) == []\n\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([7], 0, [7]),\n        ([7], 1, [7]),\n        ([7], 5, [7]),\n        ([-3], 0, [-3]),\n    ],\n)\ndef test_single_element(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# k = 0 : input is already sorted, output must equal input\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr\",\n    [\n        [1, 2],\n        [1, 2, 3, 4, 5],\n        [-5, -1, 0, 3, 9],\n        list(range(100)),\n    ],\n)\ndef test_k_zero_on_sorted_input_is_identity(arr):\n    assert list(kheapsort(arr, 0)) == arr\n\n\n# ---------------------------------------------------------------------------\n# k >= len(arr): heap holds everything, so output is fully sorted\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([3, 1, 2], 3, [1, 2, 3]),\n        ([3, 1, 2], 4, [1, 2, 3]),\n        ([3, 1, 2], 10, [1, 2, 3]),\n        ([9, -4, 0, 7], 100, [-4, 0, 7, 9]),\n    ],\n)\ndef test_k_at_least_length_sorts_fully(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Small hand-picked displacement boundaries\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        # adjacent swaps, displacement 1\n        ([2, 1, 4, 3, 6, 5], 1, [1, 2, 3, 4, 5, 6]),\n        # element 1 at index 2 needs displacement exactly 2\n        ([2, 3, 1], 2, [1, 2, 3]),\n        # element 1 at index 3 needs displacement exactly 3\n        ([3, 4, 5, 1, 2], 3, [1, 2, 3, 4, 5]),\n        # element 5 at index 0 needs displacement exactly 4 (= n-1)\n        ([5, 1, 2, 3, 4], 4, [1, 2, 3, 4, 5]),\n        # element 1 at last index needs displacement exactly n-1\n        ([2, 3, 4, 5, 1], 4, [1, 2, 3, 4, 5]),\n        # two elements each displaced by k\n        ([4, 5, 1, 2, 3], 3, [1, 2, 3, 4, 5]),\n        # negative and large magnitudes\n        ([-1, -3, -2, 10**12, 10**12 - 1], 2, [-3, -2, -1, 10**12 - 1, 10**12]),\n    ],\n)\ndef test_displacement_boundaries(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Generated almost-sorted inputs with exact displacement k\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", range(0, 8))\ndef test_generated_inputs_for_each_small_k(k):\n    arr, expected = _make_k_almost_sorted(n=40, k=k, seed=100 + k)\n    assert list(kheapsort(arr, k)) == expected\n\n\n@pytest.mark.parametrize(\n    \"n, k\",\n    [\n        (1, 0),\n        (2, 1),\n        (10, 0),\n        (10, 1),\n        (10, 3),\n        (10, 9),\n        (50, 7),\n        (200, 1),\n        (200, 199),\n        (1000, 30),\n    ],\n)\ndef test_generated_inputs_across_sizes(n, k):\n    arr, expected = _make_k_almost_sorted(n=n, k=k, seed=n * 31 + k)\n    assert list(kheapsort(arr, k)) == expected\n\n\ndef test_generator_helper_respects_precondition():\n    # Sanity check on the test helper itself: every element is at most k\n    # places from its sorted position.\n    k = 5\n    arr, sorted_vals = _make_k_almost_sorted(n=60, k=k, seed=42)\n    pos = {v: i for i, v in enumerate(sorted_vals)}\n    for i, v in enumerate(arr):\n        assert abs(i - pos[v]) <= k\n\n\n# ---------------------------------------------------------------------------\n# Output properties\n# ---------------------------------------------------------------------------\n\ndef test_output_length_matches_input_length():\n    arr, _ = _make_k_almost_sorted(n=75, k=6, seed=9)\n    assert len(list(kheapsort(arr, 6))) == 75\n\n\ndef test_output_is_permutation_of_input():\n    arr, _ = _make_k_almost_sorted(n=75, k=6, seed=11)\n    assert sorted(kheapsort(arr, 6)) == sorted(arr)\n\n\ndef test_output_is_strictly_increasing():\n    arr, _ = _make_k_almost_sorted(n=300, k=12, seed=13)\n    out = list(kheapsort(arr, 12))\n    assert all(a < b for a, b in zip(out, out[1:]))\n\n\ndef test_returns_generator():\n    result = kheapsort([1, 2, 3], 0)\n    assert inspect.isgenerator(result)\n    assert isinstance(result, types.GeneratorType)\n\n\ndef test_generator_is_its_own_iterator():\n    gen = kheapsort([2, 1], 1)\n    assert iter(gen) is gen\n\n\ndef test_yields_incrementally():\n    gen = kheapsort([3, 2, 1, 5, 4], 2)\n    assert next(gen) == 1\n    assert next(gen) == 2\n    assert next(gen) == 3\n    assert next(gen) == 4\n    assert next(gen) == 5\n    with pytest.raises(StopIteration):\n        next(gen)\n\n\ndef test_exhausted_generator_stays_exhausted():\n    gen = kheapsort([1], 0)\n    assert list(gen) == [1]\n    assert list(gen) == []\n\n\ndef test_input_list_is_not_mutated():\n    arr = [3, 2, 1, 5, 4]\n    snapshot = list(arr)\n    list(kheapsort(arr, 2))\n    assert arr == snapshot\n\n\ndef test_input_list_not_mutated_for_k_zero_and_large_k():\n    arr = [1, 2, 3]\n    snapshot = list(arr)\n    list(kheapsort(arr, 0))\n    list(kheapsort(arr, 50))\n    assert arr == snapshot\n\n\ndef test_two_generators_are_independent():\n    arr = [2, 1, 4, 3]\n    g1 = kheapsort(arr, 1)\n    g2 = kheapsort(arr, 1)\n    assert next(g1) == 1\n    assert list(g2) == [1, 2, 3, 4]\n    assert list(g1) == [2, 3, 4]\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_none_input_raises_type_error_on_iteration():\n    with pytest.raises(TypeError):\n        list(kheapsort(None, 0))\n\n\ndef test_non_sequence_input_raises_type_error():\n    with pytest.raises(TypeError):\n        list(kheapsort(5, 0))\n\n\n@pytest.mark.parametrize(\"bad_k\", [\"2\", 2.0])\ndef test_non_int_k_raises_type_error(bad_k):\n    with pytest.raises(TypeError):\n        list(kheapsort([3, 1, 2], bad_k))\n\n\n# ---------------------------------------------------------------------------\n# Larger input (still fast)\n# ---------------------------------------------------------------------------\n\ndef test_large_input_with_moderate_k():\n    arr, expected = _make_k_almost_sorted(n=20_000, k=100, seed=2024)\n    assert list(kheapsort(arr, 100)) == expected\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 5092,
+    "output_tokens": 3889,
+    "cost_usd": 0.0029627,
+    "duration_seconds": 17.21900000000005,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_examples",
+      "test_empty_input_yields_nothing",
+      "test_single_element",
+      "test_k_zero_on_sorted_input_is_identity",
+      "test_k_at_least_length_sorts_fully",
+      "test_displacement_boundaries",
+      "test_generated_inputs_for_each_small_k",
+      "test_generated_inputs_across_sizes",
+      "test_generator_helper_respects_precondition",
+      "test_output_length_matches_input_length",
+      "test_output_is_permutation_of_input",
+      "test_output_is_strictly_increasing",
+      "test_returns_generator",
+      "test_generator_is_its_own_iterator",
+      "test_yields_incrementally",
+      "test_exhausted_generator_stays_exhausted",
+      "test_input_list_is_not_mutated",
+      "test_input_list_not_mutated_for_k_zero_and_large_k",
+      "test_two_generators_are_independent",
+      "test_none_input_raises_type_error_on_iteration",
+      "test_non_sequence_input_raises_type_error",
+      "test_non_int_k_raises_type_error",
+      "test_large_input_with_moderate_k"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr0-2-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr1-4-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr2-0-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr0-0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr1-1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr2-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr3-0-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr0-3-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr1-4-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr2-10-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr3-100-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr0-1-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr1-2-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr2-3-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr3-4-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr4-4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr5-3-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr6-2-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[50-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[200-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[200-199]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[1000-30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_helper_respects_precondition",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_length_matches_input_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_strictly_increasing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_is_its_own_iterator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_yields_incrementally",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated_for_k_zero_and_large_k",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_generators_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_sequence_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_k_raises_type_error[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_k_raises_type_error[2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_with_moderate_k",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 5.063000000000102,
+    "sandbox_error": null,
+    "log_tail": "............................................................             [100%]\n60 passed in 0.81s\n"
+  },
+  "coverage": {
+    "num_statements": 8,
+    "covered_lines": 8,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr0-2-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_spec_examples\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 2, 1, 3, 3, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 2 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr1-4-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_spec_examples\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 3, 3, 2, 1, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr2-0-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr0-0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr1-1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_single_element\n    assert list(kheapsort(arr, k)) == expected\nE   assert [7, 7] == [7]\nE     \nE     Left contains one more item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr2-5-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_single_element\n    assert list(kheapsort(arr, k)) == expected\nE   assert [7, 7] == [7]\nE     \nE     Left contains one more item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[arr3-0-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_on_sorted_input_is_identity[arr3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr0-3-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_k_at_least_length_sorts_fully\n    assert list(kheapsort(arr, k)) == expected\nE   assert [1, 1, 2, 2, 3, 3] == [1, 2, 3]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 3 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr1-4-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_k_at_least_length_sorts_fully\n    assert list(kheapsort(arr, k)) == expected\nE   assert [1, 1, 2, 2, 3, 3] == [1, 2, 3]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 3 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr2-10-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_k_at_least_length_sorts_fully\n    assert list(kheapsort(arr, k)) == expected\nE   assert [1, 1, 2, 2, 3, 3] == [1, 2, 3]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 3 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_at_least_length_sorts_fully[arr3-100-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_k_at_least_length_sorts_fully\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-4, -4, 0, 0, 7, 7, ...] == [-4, 0, 7, 9]\nE     \nE     At index 1 diff: -4 != 0\nE     Left contains 4 more items, first extra item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr0-1-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 1, 2, 3, 4, 5, ...] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains one more item: 6\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr1-2-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 2, 1, 3, 3] == [1, 2, 3]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr2-3-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [3, 3, 4, 1, 2, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 3 != 1\nE     Left contains 3 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr3-4-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [1, 1, 2, 2, 3, 3, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 4 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr4-4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 2, 3, 3, 1, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr5-3-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [1, 4, 1, 2, 3, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 1 diff: 4 != 2\nE     Left contains 3 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_boundaries[arr6-2-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_displacement_boundaries\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-3, -3, -2, ...99999999, ...] == [-3, -2, -1, ...1000000000000]\nE     \nE     At index 1 diff: -3 != -2\nE     Left contains 2 more items, first extra item: 999999999999\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-7939, -8411...9, -6370, ...] == [-8411, -7939...0, -4723, ...]\nE     \nE     At index 0 diff: -7939 != -8411\nE     Left contains one more item: 9727\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-8584, -8584...6, -7217, ...] == [-8584, -8268...6, -5805, ...]\nE     \nE     At index 1 diff: -8584 != -8268\nE     Left contains 2 more items, first extra item: 9917\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9190, -9190...3, -7443, ...] == [-9190, -8557...0, -6487, ...]\nE     \nE     At index 1 diff: -9190 != -8557\nE     Left contains 3 more items, first extra item: 9111\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9780, -9453...0, -9360, ...] == [-9780, -9453...0, -8666, ...]\nE     \nE     At index 2 diff: -9780 != -9360\nE     Left contains 4 more items, first extra item: 8400\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9935, -7996...8, -6724, ...] == [-9935, -7996...5, -5165, ...]\nE     \nE     At index 2 diff: -7996 != -6724\nE     Left contains 5 more items, first extra item: 8609\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9451, -9451...8, -7908, ...] == [-9451, -8774...9, -7204, ...]\nE     \nE     At index 1 diff: -9451 != -8774\nE     Left contains 6 more items, first extra item: 5859\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_for_each_small_k[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_generated_inputs_for_each_small_k\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-8862, -7925...3, -7663, ...] == [-8862, -7925...4, -6287, ...]\nE     \nE     At index 2 diff: -7925 != -7663\nE     Left contains 7 more items, first extra item: 5811\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [4556, 4556, 4586] == [4556, 4586]\nE     \nE     At index 1 diff: 4556 != 4586\nE     Left contains one more item: 4586\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-8591, -8591...3, -1333, ...] == [-8591, -7675...33, -809, ...]\nE     \nE     At index 1 diff: -8591 != -7675\nE     Left contains one more item: 8098\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-8259, -8259...6, -4650, ...] == [-9426, -8259...682, 756, ...]\nE     \nE     At index 0 diff: -8259 != -9426\nE     Left contains 3 more items, first extra item: 3983\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[10-9]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-8670, -8670...9, -4170, ...] == [-8670, -7899...15, -782, ...]\nE     \nE     At index 1 diff: -8670 != -7899\nE     Left contains 9 more items, first extra item: -782\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[50-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9378, -9378...6, -8616, ...] == [-9378, -9236...1, -8125, ...]\nE     \nE     At index 1 diff: -9378 != -9236\nE     Left contains 7 more items, first extra item: 6151\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[200-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9900, -9900...9, -9010, ...] == [-9900, -9741...0, -8958, ...]\nE     \nE     At index 1 diff: -9900 != -9741\nE     Left contains one more item: 9953\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[200-199]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9924, -9760...0, -9484, ...] == [-9924, -9760...0, -9484, ...]\nE     \nE     At index 8 diff: -9274 != -9244\nE     Left contains 199 more items, first extra item: -489\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_across_sizes[1000-30]",
+        "outcome": "failed",
+        "message": "test_generated.py:150: in test_generated_inputs_across_sizes\n    assert list(kheapsort(arr, k)) == expected\nE   assert [-9978, -9977...2, -9926, ...] == [-9978, -9977...6, -9915, ...]\nE     \nE     At index 2 diff: -9977 != -9969\nE     Left contains 30 more items, first extra item: 9457\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_helper_respects_precondition",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_length_matches_input_length",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_output_length_matches_input_length\n    assert len(list(kheapsort(arr, 6))) == 75\nE   assert 81 == 75\nE    +  where 81 = len([-9874, -9790, -9790, -9874, -9730, -9730, ...])\nE    +    where [-9874, -9790, -9790, -9874, -9730, -9730, ...] = list(<generator object kheapsort at 0x720d49806980>)\nE    +      where <generator object kheapsort at 0x720d49806980> = kheapsort([-9790, -9231, -9730, -9874, -9428, -8660, ...], 6)"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input",
+        "outcome": "failed",
+        "message": "test_generated.py:174: in test_output_is_permutation_of_input\n    assert sorted(kheapsort(arr, 6)) == sorted(arr)\nE   assert [-9983, -9850...9, -9447, ...] == [-9983, -9850...6, -9015, ...]\nE     \nE     At index 2 diff: -9850 != -9509\nE     Left contains 6 more items, first extra item: 8453\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_strictly_increasing",
+        "outcome": "failed",
+        "message": "test_generated.py:180: in test_output_is_strictly_increasing\n    assert all(a < b for a, b in zip(out, out[1:]))\nE   assert False\nE    +  where False = all(<generator object test_output_is_strictly_increasing.<locals>.<genexpr> at 0x720d497d36b0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_is_its_own_iterator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_yields_incrementally",
+        "outcome": "failed",
+        "message": "test_generated.py:196: in test_yields_incrementally\n    assert next(gen) == 1\nE   assert 2 == 1\nE    +  where 2 = next(<generator object kheapsort at 0x720d49917e20>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated_for_k_zero_and_large_k",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_generators_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:230: in test_two_generators_are_independent\n    assert next(g1) == 1\nE   assert 2 == 1\nE    +  where 2 = next(<generator object kheapsort at 0x720d499171f0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_sequence_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_k_raises_type_error[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_int_k_raises_type_error[2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_with_moderate_k",
+        "outcome": "failed",
+        "message": "test_generated.py:261: in test_large_input_with_moderate_k\n    assert list(kheapsort(arr, 100)) == expected\nE   assert [-10000, -999...6, -9995, ...] == [-10000, -999...6, -9995, ...]\nE     \nE     At index 14 diff: -9987 != -9986\nE     Left contains 100 more items, first extra item: 9900\nE     Use -v to get more diff"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 6.094000000000051,
+    "sandbox_error": null,
+    "log_tail": "========================== short test summary info ============================\nFAILED test_generated.py::test_spec_examples[arr0-2-expected0] - assert [2, 2...\nFAILED test_generated.py::test_spec_examples[arr1-4-expected1] - assert [2, 3...\nFAILED test_generated.py::test_single_element[arr1-1-expected1] - assert [7, ...\nFAILED test_generated.py::test_single_element[arr2-5-expected2] - assert [7, ...\nFAILED test_generated.py::test_k_at_least_length_sorts_fully[arr0-3-expected0]\nFAILED test_generated.py::test_k_at_least_length_sorts_fully[arr1-4-expected1]\nFAILED test_generated.py::test_k_at_least_length_sorts_fully[arr2-10-expected2]\nFAILED test_generated.py::test_k_at_least_length_sorts_fully[arr3-100-expected3]\nFAILED test_generated.py::test_displacement_boundaries[arr0-1-expected0] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr1-2-expected1] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr2-3-expected2] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr3-4-expected3] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr4-4-expected4] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr5-3-expected5] - as...\nFAILED test_generated.py::test_displacement_boundaries[arr6-2-expected6] - as...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[1] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[2] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[3] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[4] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[5] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[6] - assert ...\nFAILED test_generated.py::test_generated_inputs_for_each_small_k[7] - assert ...\nFAILED test_generated.py::test_generated_inputs_across_sizes[2-1] - assert [4...\nFAILED test_generated.py::test_generated_inputs_across_sizes[10-1] - assert [...\nFAILED test_generated.py::test_generated_inputs_across_sizes[10-3] - assert [...\nFAILED test_generated.py::test_generated_inputs_across_sizes[10-9] - assert [...\nFAILED test_generated.py::test_generated_inputs_across_sizes[50-7] - assert [...\nFAILED test_generated.py::test_generated_inputs_across_sizes[200-1] - assert ...\nFAILED test_generated.py::test_generated_inputs_across_sizes[200-199] - asser...\nFAILED test_generated.py::test_generated_inputs_across_sizes[1000-30] - asser...\nFAILED test_generated.py::test_output_length_matches_input_length - assert 81...\nFAILED test_generated.py::test_output_is_permutation_of_input - assert [-9983...\nFAILED test_generated.py::test_output_is_strictly_increasing - assert False\nFAILED test_generated.py::test_yields_incrementally - assert 2 == 1\nFAILED test_generated.py::test_two_generators_are_independent - assert 2 == 1\nFAILED test_generated.py::test_large_input_with_moderate_k - assert [-10000, ...\n36 failed, 24 passed in 1.53s\n"
+  }
+}

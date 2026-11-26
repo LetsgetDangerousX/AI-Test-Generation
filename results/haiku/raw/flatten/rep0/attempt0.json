@@ -1,0 +1,581 @@
+{
+  "prompt": "Write a pytest test file for the Python module `flatten`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from flatten import flatten`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nFlatten\n\nFlattens a nested list data structure into a single list.\n\n\nInput:\n    arr: A list\n\nPrecondition:\n    The input has no list containment cycles\n\nOutput:\n    A generator for the input's non-list objects\n\nExample:\n    >>> list(flatten([[1, [], [2, 3]], [[4]], 5]))\n    [1, 2, 3, 4, 5]\n\n## Source of `flatten.py` (line numbers for reference)\n   1 | \n   2 | def flatten(arr):\n   3 |     for x in arr:\n   4 |         if isinstance(x, list):\n   5 |             for y in flatten(x):\n   6 |                 yield y\n   7 |         else:\n   8 |             yield x\n   9 |\n\n## Static analysis\n- def flatten(arr) (lines 2-8): 1 branch point(s); 2 loop(s); recursive; generator (returns an iterator; use list(...) to compare)",
+  "response": {
+    "text": "```python\nimport types\n\nimport pytest\n\nfrom flatten import flatten\n\n\ndef test_returns_generator():\n    result = flatten([1, 2])\n    assert isinstance(result, types.GeneratorType)\n\n\ndef test_empty_input_yields_nothing():\n    assert list(flatten([])) == []\n\n\ndef test_flat_list_unchanged():\n    assert list(flatten([1, 2, 3])) == [1, 2, 3]\n\n\ndef test_spec_example():\n    assert list(flatten([[1, [], [2, 3]], [[4]], 5])) == [1, 2, 3, 4, 5]\n\n\ndef test_single_level_nesting():\n    assert list(flatten([[1, 2], [3, 4]])) == [1, 2, 3, 4]\n\n\ndef test_deep_nesting():\n    assert list(flatten([[[[[1]]]]])) == [1]\n\n\ndef test_deep_nesting_with_siblings():\n    assert list(flatten([1, [2, [3, [4, [5]]]], 6])) == [1, 2, 3, 4, 5, 6]\n\n\ndef test_order_preserved_depth_first():\n    assert list(flatten([[1, [2, 3]], [4, [5, [6]]]])) == [1, 2, 3, 4, 5, 6]\n\n\ndef test_only_empty_lists_yields_nothing():\n    assert list(flatten([[], [[]], [[], [[]]]])) == []\n\n\ndef test_empty_nested_lists_are_skipped():\n    assert list(flatten([1, [], 2, [[]], 3])) == [1, 2, 3]\n\n\ndef test_leading_and_trailing_empty_lists():\n    assert list(flatten([[], 1, []])) == [1]\n\n\ndef test_single_element_list():\n    assert list(flatten([7])) == [7]\n\n\ndef test_single_nested_element():\n    assert list(flatten([[7]])) == [7]\n\n\n@pytest.mark.parametrize(\n    \"value\",\n    [0, -1, 3.5, \"abc\", \"\", True, False, None],\n)\ndef test_scalar_values_are_yielded_as_is(value):\n    assert list(flatten([value])) == [value]\n    assert list(flatten([[value]])) == [value]\n\n\ndef test_none_values_preserved():\n    assert list(flatten([None, [None], None])) == [None, None, None]\n\n\ndef test_zero_and_false_not_dropped():\n    assert list(flatten([0, [False], [[0]]])) == [0, False, 0]\n\n\ndef test_strings_are_not_flattened():\n    assert list(flatten([\"ab\", [\"cd\"]])) == [\"ab\", \"cd\"]\n\n\ndef test_string_is_not_iterated_character_by_character():\n    result = list(flatten([\"hello\"]))\n    assert result == [\"hello\"]\n    assert len(result) == 1\n\n\ndef test_bytes_not_flattened():\n    assert list(flatten([b\"ab\", [b\"cd\"]])) == [b\"ab\", b\"cd\"]\n\n\ndef test_tuples_are_not_flattened():\n    t = (1, 2)\n    assert list(flatten([t, [3]])) == [(1, 2), 3]\n\n\ndef test_tuple_inside_nested_list_kept_intact():\n    t = (1, [2])\n    result = list(flatten([[t]]))\n    assert len(result) == 1\n    assert result[0] is t\n\n\ndef test_dict_not_flattened():\n    d = {\"a\": [1, 2]}\n    result = list(flatten([d]))\n    assert result == [d]\n    assert result[0] is d\n\n\ndef test_set_not_flattened():\n    s = {1, 2}\n    result = list(flatten([s]))\n    assert len(result) == 1\n    assert result[0] is s\n\n\ndef test_list_subclass_is_flattened():\n    class MyList(list):\n        pass\n\n    result = list(flatten([MyList([1, MyList([2])]), 3]))\n    assert result == [1, 2, 3]\n\n\ndef test_identity_of_leaf_objects_preserved():\n    obj = object()\n    result = list(flatten([[obj], obj]))\n    assert len(result) == 2\n    assert result[0] is obj\n    assert result[1] is obj\n\n\ndef test_duplicate_values_preserved():\n    assert list(flatten([[1, 1], [1], 1])) == [1, 1, 1, 1]\n\n\ndef test_input_not_mutated():\n    inner = [2, [3]]\n    data = [1, inner]\n    list(flatten(data))\n    assert data == [1, [2, [3]]]\n    assert inner == [2, [3]]\n\n\ndef test_flatten_is_lazy_with_generator_protocol():\n    gen = flatten([1, [2], 3])\n    assert next(gen) == 1\n    assert next(gen) == 2\n    assert next(gen) == 3\n    with pytest.raises(StopIteration):\n        next(gen)\n\n\ndef test_exhausted_generator_stays_exhausted():\n    gen = flatten([1])\n    assert list(gen) == [1]\n    assert list(gen) == []\n\n\ndef test_independent_generators_do_not_share_state():\n    data = [[1, 2], [3]]\n    g1 = flatten(data)\n    g2 = flatten(data)\n    assert next(g1) == 1\n    assert next(g2) == 1\n    assert list(g1) == [2, 3]\n    assert list(g2) == [2, 3]\n\n\ndef test_works_with_iterator_input_at_top_level():\n    it = iter([1, [2, 3]])\n    assert list(flatten(it)) == [1, 2, 3]\n\n\ndef test_large_flat_list_boundary():\n    data = list(range(10000))\n    result = list(flatten(data))\n    assert len(result) == 10000\n    assert result[0] == 0\n    assert result[-1] == 9999\n\n\ndef test_large_flat_list_inside_list_boundary():\n    data = [list(range(5000)), list(range(5000, 10000))]\n    assert list(flatten(data)) == list(range(10000))\n\n\ndef test_wide_nesting_boundary():\n    data = [[i] for i in range(2000)]\n    assert list(flatten(data)) == list(range(2000))\n\n\ndef test_moderately_deep_nesting_boundary():\n    depth = 200\n    data = 42\n    for _ in range(depth):\n        data = [data]\n    assert list(flatten(data)) == [42]\n\n\ndef test_nested_structure_with_mixed_types():\n    data = [1, \"two\", [3.0, [None, [True]]], (5,), {6: 7}]\n    result = list(flatten(data))\n    assert result == [1, \"two\", 3.0, None, True, (5,), {6: 7}]\n\n\ndef test_non_list_top_level_iterable_is_iterated_not_flattened():\n    # Top-level input is iterated as-is; a tuple element is a non-list leaf.\n    assert list(flatten((1, 2))) == [1, 2]\n\n\ndef test_tuple_top_level_with_nested_list():\n    assert list(flatten((1, [2, 3]))) == [1, 2, 3]\n\n\ndef test_non_iterable_input_raises_type_error():\n    with pytest.raises(TypeError):\n        list(flatten(5))\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        list(flatten(None))\n\n\ndef test_error_raised_lazily_on_iteration():\n    # Creating the generator does not evaluate input; iteration does.\n    gen = flatten(5)\n    with pytest.raises(TypeError):\n        next(gen)\n\n\ndef test_cyclic_input_is_out_of_scope_but_not_hung():\n    # Precondition forbids cycles; we only verify the test itself does not\n    # hang by constructing a non-cyclic structure of the same shape.\n    data = [[1], [[2]]]\n    assert list(flatten(data)) == [1, 2]\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1203,
+    "output_tokens": 2554,
+    "cost_usd": 0.0013674899999999999,
+    "duration_seconds": 12.375,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_returns_generator",
+      "test_empty_input_yields_nothing",
+      "test_flat_list_unchanged",
+      "test_spec_example",
+      "test_single_level_nesting",
+      "test_deep_nesting",
+      "test_deep_nesting_with_siblings",
+      "test_order_preserved_depth_first",
+      "test_only_empty_lists_yields_nothing",
+      "test_empty_nested_lists_are_skipped",
+      "test_leading_and_trailing_empty_lists",
+      "test_single_element_list",
+      "test_single_nested_element",
+      "test_scalar_values_are_yielded_as_is",
+      "test_none_values_preserved",
+      "test_zero_and_false_not_dropped",
+      "test_strings_are_not_flattened",
+      "test_string_is_not_iterated_character_by_character",
+      "test_bytes_not_flattened",
+      "test_tuples_are_not_flattened",
+      "test_tuple_inside_nested_list_kept_intact",
+      "test_dict_not_flattened",
+      "test_set_not_flattened",
+      "test_list_subclass_is_flattened",
+      "test_identity_of_leaf_objects_preserved",
+      "test_duplicate_values_preserved",
+      "test_input_not_mutated",
+      "test_flatten_is_lazy_with_generator_protocol",
+      "test_exhausted_generator_stays_exhausted",
+      "test_independent_generators_do_not_share_state",
+      "test_works_with_iterator_input_at_top_level",
+      "test_large_flat_list_boundary",
+      "test_large_flat_list_inside_list_boundary",
+      "test_wide_nesting_boundary",
+      "test_moderately_deep_nesting_boundary",
+      "test_nested_structure_with_mixed_types",
+      "test_non_list_top_level_iterable_is_iterated_not_flattened",
+      "test_tuple_top_level_with_nested_list",
+      "test_non_iterable_input_raises_type_error",
+      "test_none_input_raises_type_error",
+      "test_error_raised_lazily_on_iteration",
+      "test_cyclic_input_is_out_of_scope_but_not_hung"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flat_list_unchanged",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_level_nesting",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_nesting",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_nesting_with_siblings",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_order_preserved_depth_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_only_empty_lists_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_nested_lists_are_skipped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_and_trailing_empty_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_nested_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[3.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_values_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_and_false_not_dropped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_strings_are_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_is_not_iterated_character_by_character",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_bytes_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuples_are_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_inside_nested_list_kept_intact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_dict_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_set_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_subclass_is_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identity_of_leaf_objects_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_is_lazy_with_generator_protocol",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_generators_do_not_share_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_works_with_iterator_input_at_top_level",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list_boundary",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list_inside_list_boundary",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_wide_nesting_boundary",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moderately_deep_nesting_boundary",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nested_structure_with_mixed_types",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_top_level_iterable_is_iterated_not_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_top_level_with_nested_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_error_raised_lazily_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cyclic_input_is_out_of_scope_but_not_hung",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.9219999999995707,
+    "sandbox_error": null,
+    "log_tail": ".................................................                        [100%]\n49 passed in 0.54s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flat_list_unchanged",
+        "outcome": "failed",
+        "message": "test_generated.py:18: in test_flat_list_unchanged\n    assert list(flatten([1, 2, 3])) == [1, 2, 3]\nE   assert [<generator o...7d0db4996340>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4a7b920> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "failed",
+        "message": "test_generated.py:22: in test_spec_example\n    assert list(flatten([[1, [], [2, 3]], [[4]], 5])) == [1, 2, 3, 4, 5]\nE   assert [<generator o...7d0db4994e40>] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4994c80> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_level_nesting",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_single_level_nesting\n    assert list(flatten([[1, 2], [3, 4]])) == [1, 2, 3, 4]\nE   assert [<generator o...7d0db49975a0>] == [1, 2, 3, 4]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4997300> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_nesting",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_deep_nesting\n    assert list(flatten([[[[[1]]]]])) == [1]\nE   assert [<generator o...7d0db49484a0>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db49484a0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_deep_nesting_with_siblings",
+        "outcome": "failed",
+        "message": "test_generated.py:34: in test_deep_nesting_with_siblings\n    assert list(flatten([1, [2, [3, [4, [5]]]], 6])) == [1, 2, 3, 4, 5, 6]\nE   assert [<generator o...7d0db4948d60>] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4948c80> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_order_preserved_depth_first",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_order_preserved_depth_first\n    assert list(flatten([[1, [2, 3]], [4, [5, [6]]]])) == [1, 2, 3, 4, 5, 6]\nE   assert [<generator o...7d0db494a340>] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4949d20> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_only_empty_lists_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_nested_lists_are_skipped",
+        "outcome": "failed",
+        "message": "test_generated.py:46: in test_empty_nested_lists_are_skipped\n    assert list(flatten([1, [], 2, [[]], 3])) == [1, 2, 3]\nE   assert [<generator o...7d0db494b140>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db494af80> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_and_trailing_empty_lists",
+        "outcome": "failed",
+        "message": "test_generated.py:50: in test_leading_and_trailing_empty_lists\n    assert list(flatten([[], 1, []])) == [1]\nE   assert [<generator o...7d0db4980120>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4980120> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_list",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_single_element_list\n    assert list(flatten([7])) == [7]\nE   assert [<generator o...7d0db4980c80>] == [7]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4980c80> != 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_nested_element",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_single_nested_element\n    assert list(flatten([[7]])) == [7]\nE   assert [<generator o...7d0db49818c0>] == [7]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db49818c0> != 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db4982420>] == [0]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4982420> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db494b760>] == [-1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db494b760> != -1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[3.5]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db494a260>] == [3.5]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db494a260> != 3.5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   AssertionError: assert [<generator o...7d0db4949e00>] == ['abc']\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4949e00> != 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   AssertionError: assert [<generator o...7d0db49490e0>] == ['']\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db49490e0> != ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[True]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db4948200>] == [True]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4948200> != True\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[False]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db4996ea0>] == [False]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4996ea0> != False\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_scalar_values_are_yielded_as_is[None]",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_scalar_values_are_yielded_as_is\n    assert list(flatten([value])) == [value]\nE   assert [<generator o...7d0db4996a40>] == [None]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4996a40> != None\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_values_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:71: in test_none_values_preserved\n    assert list(flatten([None, [None], None])) == [None, None, None]\nE   assert [<generator o...7d0db49950e0>] == [None, None, None]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4995380> != None\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_and_false_not_dropped",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_zero_and_false_not_dropped\n    assert list(flatten([0, [False], [[0]]])) == [0, False, 0]\nE   assert [<generator o...7d0db4a7ace0>] == [0, False, 0]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4a7a960> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_strings_are_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:79: in test_strings_are_not_flattened\n    assert list(flatten([\"ab\", [\"cd\"]])) == [\"ab\", \"cd\"]\nE   AssertionError: assert [<generator o...7d0db4981620>] == ['ab', 'cd']\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db49818c0> != 'ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_string_is_not_iterated_character_by_character",
+        "outcome": "failed",
+        "message": "test_generated.py:84: in test_string_is_not_iterated_character_by_character\n    assert result == [\"hello\"]\nE   AssertionError: assert [<generator o...7d0db4980ac0>] == ['hello']\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4980ac0> != 'hello'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_bytes_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:89: in test_bytes_not_flattened\n    assert list(flatten([b\"ab\", [b\"cd\"]])) == [b\"ab\", b\"cd\"]\nE   AssertionError: assert [<generator o...7d0db4982dc0>] == [b'ab', b'cd']\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4982c00> != b'ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuples_are_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:94: in test_tuples_are_not_flattened\n    assert list(flatten([t, [3]])) == [(1, 2), 3]\nE   assert [<generator o...7d0db4995fc0>] == [(1, 2), 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4a78200> != (1, 2)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_inside_nested_list_kept_intact",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_tuple_inside_nested_list_kept_intact\n    assert result[0] is t\nE   assert <generator object flatten at 0x7d0db4994820> is (1, [2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_dict_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:107: in test_dict_not_flattened\n    assert result == [d]\nE   AssertionError: assert [<generator o...7d0db4996a40>] == [{'a': [1, 2]}]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4996a40> != {'a': [1, 2]}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_set_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_set_not_flattened\n    assert result[0] is s\nE   assert <generator object flatten at 0x7d0db4996ce0> is {1, 2}"
+      },
+      {
+        "nodeid": "test_generated.py::test_list_subclass_is_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:123: in test_list_subclass_is_flattened\n    assert result == [1, 2, 3]\nE   assert [<generator o...7d0db4948200>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4948660> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_identity_of_leaf_objects_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_identity_of_leaf_objects_preserved\n    assert result[0] is obj\nE   assert <generator object flatten at 0x7d0db4948900> is <object object at 0x7d0db61352f0>"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_values_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:135: in test_duplicate_values_preserved\n    assert list(flatten([[1, 1], [1], 1])) == [1, 1, 1, 1]\nE   assert [<generator o...7d0db4949fc0>] == [1, 1, 1, 1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4949ee0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_is_lazy_with_generator_protocol",
+        "outcome": "failed",
+        "message": "test_generated.py:148: in test_flatten_is_lazy_with_generator_protocol\n    assert next(gen) == 1\nE   assert <generator object flatten at 0x7d0db494b300> == 1\nE    +  where <generator object flatten at 0x7d0db494b300> = next(<generator object flatten at 0x7d0db494ac00>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "failed",
+        "message": "test_generated.py:157: in test_exhausted_generator_stays_exhausted\n    assert list(gen) == [1]\nE   assert [<generator o...7d0db4983140>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4983140> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_generators_do_not_share_state",
+        "outcome": "failed",
+        "message": "test_generated.py:165: in test_independent_generators_do_not_share_state\n    assert next(g1) == 1\nE   assert <generator object flatten at 0x7d0db49810e0> == 1\nE    +  where <generator object flatten at 0x7d0db49810e0> = next(<generator object flatten at 0x7d0db4980e40>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_works_with_iterator_input_at_top_level",
+        "outcome": "failed",
+        "message": "test_generated.py:173: in test_works_with_iterator_input_at_top_level\n    assert list(flatten(it)) == [1, 2, 3]\nE   assert [<generator o...7d0db4983220>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4981a80> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list_boundary",
+        "outcome": "failed",
+        "message": "test_generated.py:180: in test_large_flat_list_boundary\n    assert result[0] == 0\nE   assert <generator object flatten at 0x7d0db4983ca0> == 0"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list_inside_list_boundary",
+        "outcome": "failed",
+        "message": "test_generated.py:186: in test_large_flat_list_inside_list_boundary\n    assert list(flatten(data)) == list(range(10000))\nE   assert [<generator o...45ca420>, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db45c9fc0> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_wide_nesting_boundary",
+        "outcome": "failed",
+        "message": "test_generated.py:191: in test_wide_nesting_boundary\n    assert list(flatten(data)) == list(range(2000))\nE   assert [<generator o...4a8a500>, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4a8a0a0> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moderately_deep_nesting_boundary",
+        "outcome": "failed",
+        "message": "test_generated.py:199: in test_moderately_deep_nesting_boundary\n    assert list(flatten(data)) == [42]\nE   assert [<generator o...7d0db4888d60>] == [42]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4888d60> != 42\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_nested_structure_with_mixed_types",
+        "outcome": "failed",
+        "message": "test_generated.py:205: in test_nested_structure_with_mixed_types\n    assert result == [1, \"two\", 3.0, None, True, (5,), {6: 7}]\nE   AssertionError: assert [<generator o...486e880>, ...] == [1, 'two', 3....ue, (5,), ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db486e6c0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_top_level_iterable_is_iterated_not_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:210: in test_non_list_top_level_iterable_is_iterated_not_flattened\n    assert list(flatten((1, 2))) == [1, 2]\nE   assert [<generator o...7d0db4a7a420>] == [1, 2]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4a7af80> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_top_level_with_nested_list",
+        "outcome": "failed",
+        "message": "test_generated.py:214: in test_tuple_top_level_with_nested_list\n    assert list(flatten((1, [2, 3]))) == [1, 2, 3]\nE   assert [<generator o...7d0db494b300>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db494a260> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_error_raised_lazily_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cyclic_input_is_out_of_scope_but_not_hung",
+        "outcome": "failed",
+        "message": "test_generated.py:238: in test_cyclic_input_is_out_of_scope_but_not_hung\n    assert list(flatten(data)) == [1, 2]\nE   assert [<generator o...7d0db494a6c0>] == [1, 2]\nE     \nE     At index 0 diff: <generator object flatten at 0x7d0db4949ee0> != 1\nE     Use -v to get more diff"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.953000000000429,
+    "sandbox_error": null,
+    "log_tail": "test_order_preserved_depth_first - assert [<generat...\nFAILED test_generated.py::test_empty_nested_lists_are_skipped - assert [<gene...\nFAILED test_generated.py::test_leading_and_trailing_empty_lists - assert [<ge...\nFAILED test_generated.py::test_single_element_list - assert [<generator o...7...\nFAILED test_generated.py::test_single_nested_element - assert [<generator o.....\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[0] - assert [<...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[-1] - assert [...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[3.5] - assert ...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[abc] - Asserti...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[] - AssertionE...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[True] - assert...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[False] - asser...\nFAILED test_generated.py::test_scalar_values_are_yielded_as_is[None] - assert...\nFAILED test_generated.py::test_none_values_preserved - assert [<generator o.....\nFAILED test_generated.py::test_zero_and_false_not_dropped - assert [<generato...\nFAILED test_generated.py::test_strings_are_not_flattened - AssertionError: as...\nFAILED test_generated.py::test_string_is_not_iterated_character_by_character\nFAILED test_generated.py::test_bytes_not_flattened - AssertionError: assert [...\nFAILED test_generated.py::test_tuples_are_not_flattened - assert [<generator ...\nFAILED test_generated.py::test_tuple_inside_nested_list_kept_intact - assert ...\nFAILED test_generated.py::test_dict_not_flattened - AssertionError: assert [<...\nFAILED test_generated.py::test_set_not_flattened - assert <generator object f...\nFAILED test_generated.py::test_list_subclass_is_flattened - assert [<generato...\nFAILED test_generated.py::test_identity_of_leaf_objects_preserved - assert <g...\nFAILED test_generated.py::test_duplicate_values_preserved - assert [<generato...\nFAILED test_generated.py::test_flatten_is_lazy_with_generator_protocol - asse...\nFAILED test_generated.py::test_exhausted_generator_stays_exhausted - assert [...\nFAILED test_generated.py::test_independent_generators_do_not_share_state - as...\nFAILED test_generated.py::test_works_with_iterator_input_at_top_level - asser...\nFAILED test_generated.py::test_large_flat_list_boundary - assert <generator o...\nFAILED test_generated.py::test_large_flat_list_inside_list_boundary - assert ...\nFAILED test_generated.py::test_wide_nesting_boundary - assert [<generator o.....\nFAILED test_generated.py::test_moderately_deep_nesting_boundary - assert [<ge...\nFAILED test_generated.py::test_nested_structure_with_mixed_types - AssertionE...\nFAILED test_generated.py::test_non_list_top_level_iterable_is_iterated_not_flattened\nFAILED test_generated.py::test_tuple_top_level_with_nested_list - assert [<ge...\nFAILED test_generated.py::test_cyclic_input_is_out_of_scope_but_not_hung - as...\n42 failed, 7 passed in 1.82s\n"
+  }
+}

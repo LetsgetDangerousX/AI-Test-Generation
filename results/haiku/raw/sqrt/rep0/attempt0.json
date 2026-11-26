@@ -1,0 +1,595 @@
+{
+  "prompt": "Write a pytest test file for the Python module `sqrt`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from sqrt import sqrt`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nSquare Root\n\nNewton-Raphson method implementation.\n\n\nInput:\n    x: A float\n    epsilon: A float\n\nPrecondition:\n    x >= 1 and epsilon > 0\n\nOutput:\n    A float in the interval [sqrt(x) - epsilon, sqrt(x) + epsilon]\n\nExample:\n    >>> sqrt(2, 0.01)\n    1.4166666666666665\n\n## Source of `sqrt.py` (line numbers for reference)\n   1 | \n   2 | def sqrt(x, epsilon):\n   3 |     approx = x / 2\n   4 |     while abs(x - approx ** 2) > epsilon:\n   5 |         approx = 0.5 * (approx + x / approx)\n   6 |     return approx\n   7 |\n\n## Static analysis\n- def sqrt(x, epsilon) (lines 2-6): 0 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport math\nimport random\n\nimport pytest\n\nfrom sqrt import sqrt\n\n\n# --- Spec example -----------------------------------------------------------\n\ndef test_spec_example_exact_value():\n    assert sqrt(2, 0.01) == 1.4166666666666665\n\n\n# --- Exact results for perfect squares / trivially exact starts -------------\n\n@pytest.mark.parametrize(\"x, eps, expected\", [\n    (4, 0.5, 2.0),     # initial guess 2.0 is already exact\n    (4, 1e-9, 2.0),\n    (1, 1.0, 0.5),     # initial guess 0.5 already within epsilon (0.75 <= 1.0)\n    (2, 1.0, 1.0),     # boundary: |2 - 1.0**2| == 1.0 == epsilon, no iteration\n    (2, 0.99, 1.5),    # one Newton step gives exactly 1.5\n    (2, 0.5, 1.5),\n    (2, 0.25, 1.5),    # boundary: |2 - 1.5**2| == 0.25 == epsilon, stop\n])\ndef test_exact_results_at_boundaries(x, eps, expected):\n    assert sqrt(x, eps) == expected\n\n\ndef test_returns_immediately_when_initial_guess_within_epsilon():\n    # x/2 = 4.5 and |9 - 4.5**2| = 11.25, so eps=11.25 must return the guess.\n    assert sqrt(9, 11.25) == 4.5\n\n\ndef test_iterates_when_epsilon_just_below_initial_error():\n    # Same case with eps just below 11.25 must iterate and move away from 4.5.\n    result = sqrt(9, 11.24)\n    assert result != 4.5\n    assert abs(result - 3.0) <= 11.24\n\n\ndef test_boundary_just_below_one_step_threshold_iterates():\n    # eps slightly below 0.25 requires another Newton step beyond 1.5.\n    assert sqrt(2, 0.24) != 1.5\n\n\n# --- Output interval property: |result - sqrt(x)| <= epsilon ---------------\n\n@pytest.mark.parametrize(\"x, eps\", [\n    (1, 1e-3),\n    (1, 1e-9),\n    (2, 0.01),\n    (2, 1e-6),\n    (2.5, 1e-8),\n    (3, 0.1),\n    (10, 1e-4),\n    (100, 1e-6),\n    (12345.678, 1e-5),\n    (1e6, 1e-3),\n    (1e10, 1e-3),\n])\ndef test_result_lies_in_interval_around_true_sqrt(x, eps):\n    result = sqrt(x, eps)\n    true_value = math.sqrt(x)\n    assert true_value - eps <= result <= true_value + eps\n\n\n@pytest.mark.parametrize(\"x\", [1, 2, 3, 4, 5, 7, 9, 16, 25, 50, 99, 1000])\ndef test_tight_epsilon_gives_close_approximation(x):\n    result = sqrt(x, 1e-9)\n    assert abs(result - math.sqrt(x)) <= 1e-9\n\n\n@pytest.mark.parametrize(\"x\", [2, 3, 10, 1000])\ndef test_very_tight_epsilon_still_converges(x):\n    result = sqrt(x, 1e-12)\n    assert abs(result - math.sqrt(x)) <= 1e-12\n\n\ndef test_randomized_inputs_with_fixed_seed():\n    rng = random.Random(12345)\n    eps = 1e-6\n    for _ in range(50):\n        x = rng.uniform(1.0, 1000.0)\n        result = sqrt(x, eps)\n        assert abs(result - math.sqrt(x)) <= eps\n\n\n# --- Return type and determinism -------------------------------------------\n\n@pytest.mark.parametrize(\"x, eps\", [(4, 0.1), (2, 0.01), (1, 1e-6), (10, 1e-4)])\ndef test_returns_float_for_int_and_float_inputs(x, eps):\n    assert isinstance(sqrt(x, eps), float)\n    assert isinstance(sqrt(float(x), eps), float)\n\n\ndef test_int_and_float_inputs_agree():\n    assert sqrt(2, 0.01) == sqrt(2.0, 0.01)\n    assert sqrt(9, 1e-6) == sqrt(9.0, 1e-6)\n\n\ndef test_is_deterministic_across_calls():\n    first = sqrt(7, 1e-7)\n    second = sqrt(7, 1e-7)\n    assert first == second\n\n\n# --- Monotone-in-epsilon behaviour of the stopping rule --------------------\n\n@pytest.mark.parametrize(\"x\", [2, 5, 17])\ndef test_smaller_epsilon_never_yields_worse_bound(x):\n    # Each returned value must satisfy its own epsilon bound, so tightening\n    # epsilon must keep the error within the new (smaller) bound.\n    for eps in (1e-1, 1e-3, 1e-5, 1e-7):\n        assert abs(sqrt(x, eps) - math.sqrt(x)) <= eps\n\n\n# --- Edge / boundary values of x and epsilon ------------------------------\n\ndef test_minimum_precondition_x_equals_one():\n    result = sqrt(1, 1e-9)\n    assert abs(result - 1.0) <= 1e-9\n\n\ndef test_large_epsilon_returns_initial_guess_for_large_x():\n    # x/2 = 500000.0, error = |1e6 - 2.5e11| is huge, but with eps this big\n    # the loop must still stop only when the condition is met; verify bound.\n    x = 1e6\n    eps = 1e6\n    result = sqrt(x, eps)\n    assert abs(result - math.sqrt(x)) <= eps\n\n\n@pytest.mark.parametrize(\"eps\", [1e-2, 1e-4, 1e-6])\ndef test_epsilon_scale_is_respected_for_x_equals_two(eps):\n    result = sqrt(2, eps)\n    assert abs(result - math.sqrt(2)) <= eps\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1202,
+    "output_tokens": 6207,
+    "cost_usd": 0.00319379,
+    "duration_seconds": 32.625,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_exact_value",
+      "test_exact_results_at_boundaries",
+      "test_returns_immediately_when_initial_guess_within_epsilon",
+      "test_iterates_when_epsilon_just_below_initial_error",
+      "test_boundary_just_below_one_step_threshold_iterates",
+      "test_result_lies_in_interval_around_true_sqrt",
+      "test_tight_epsilon_gives_close_approximation",
+      "test_very_tight_epsilon_still_converges",
+      "test_randomized_inputs_with_fixed_seed",
+      "test_returns_float_for_int_and_float_inputs",
+      "test_int_and_float_inputs_agree",
+      "test_is_deterministic_across_calls",
+      "test_smaller_epsilon_never_yields_worse_bound",
+      "test_minimum_precondition_x_equals_one",
+      "test_large_epsilon_returns_initial_guess_for_large_x",
+      "test_epsilon_scale_is_respected_for_x_equals_two"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[4-0.5-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[4-1e-09-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[1-1.0-0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-1.0-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.99-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.5-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.25-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_immediately_when_initial_guess_within_epsilon",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_iterates_when_epsilon_just_below_initial_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_just_below_one_step_threshold_iterates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1-0.001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1-1e-09]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2-0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2-1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2.5-1e-08]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[3-0.1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[10-0.0001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[100-1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[12345.678-1e-05]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1000000.0-0.001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[10000000000.0-0.001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_randomized_inputs_with_fixed_seed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[4-0.1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[2-0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[1-1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[10-0.0001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_int_and_float_inputs_agree",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_is_deterministic_across_calls",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_minimum_precondition_x_equals_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_epsilon_returns_initial_guess_for_large_x",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[0.0001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[1e-06]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 5.061999999999898,
+    "sandbox_error": null,
+    "log_tail": ".....................................................                    [100%]\n53 passed in 0.52s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_value",
+        "outcome": "timeout",
+        "message": "test_generated.py:12: in test_spec_example_exact_value\n    assert sqrt(2, 0.01) == 1.4166666666666665\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[4-0.5-2.0]",
+        "outcome": "timeout",
+        "message": "test_generated.py:27: in test_exact_results_at_boundaries\n    assert sqrt(x, eps) == expected\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[4-1e-09-2.0]",
+        "outcome": "timeout",
+        "message": "test_generated.py:27: in test_exact_results_at_boundaries\n    assert sqrt(x, eps) == expected\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[1-1.0-0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-1.0-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.99-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.5-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_results_at_boundaries[2-0.25-1.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:27: in test_exact_results_at_boundaries\n    assert sqrt(x, eps) == expected\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_immediately_when_initial_guess_within_epsilon",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_iterates_when_epsilon_just_below_initial_error",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_iterates_when_epsilon_just_below_initial_error\n    assert result != 4.5\nE   assert 4.5 != 4.5"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_just_below_one_step_threshold_iterates",
+        "outcome": "timeout",
+        "message": "test_generated.py:44: in test_boundary_just_below_one_step_threshold_iterates\n    assert sqrt(2, 0.24) != 1.5\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1-0.001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1-1e-09]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2-0.01]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2-1e-06]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[2.5-1e-08]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[3-0.1]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[10-0.0001]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[100-1e-06]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[12345.678-1e-05]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[1000000.0-0.001]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval_around_true_sqrt[10000000000.0-0.001]",
+        "outcome": "timeout",
+        "message": "test_generated.py:63: in test_result_lies_in_interval_around_true_sqrt\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[4]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[7]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[9]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[16]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[25]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[50]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[99]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_tight_epsilon_gives_close_approximation[1000]",
+        "outcome": "timeout",
+        "message": "test_generated.py:70: in test_tight_epsilon_gives_close_approximation\n    result = sqrt(x, 1e-9)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:76: in test_very_tight_epsilon_still_converges\n    result = sqrt(x, 1e-12)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:76: in test_very_tight_epsilon_still_converges\n    result = sqrt(x, 1e-12)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:76: in test_very_tight_epsilon_still_converges\n    result = sqrt(x, 1e-12)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_tight_epsilon_still_converges[1000]",
+        "outcome": "timeout",
+        "message": "test_generated.py:76: in test_very_tight_epsilon_still_converges\n    result = sqrt(x, 1e-12)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_randomized_inputs_with_fixed_seed",
+        "outcome": "timeout",
+        "message": "test_generated.py:85: in test_randomized_inputs_with_fixed_seed\n    result = sqrt(x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[4-0.1]",
+        "outcome": "timeout",
+        "message": "test_generated.py:93: in test_returns_float_for_int_and_float_inputs\n    assert isinstance(sqrt(x, eps), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[2-0.01]",
+        "outcome": "timeout",
+        "message": "test_generated.py:93: in test_returns_float_for_int_and_float_inputs\n    assert isinstance(sqrt(x, eps), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[1-1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float_for_int_and_float_inputs[10-0.0001]",
+        "outcome": "timeout",
+        "message": "test_generated.py:93: in test_returns_float_for_int_and_float_inputs\n    assert isinstance(sqrt(x, eps), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_int_and_float_inputs_agree",
+        "outcome": "timeout",
+        "message": "test_generated.py:98: in test_int_and_float_inputs_agree\n    assert sqrt(2, 0.01) == sqrt(2.0, 0.01)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_is_deterministic_across_calls",
+        "outcome": "timeout",
+        "message": "test_generated.py:103: in test_is_deterministic_across_calls\n    first = sqrt(7, 1e-7)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:115: in test_smaller_epsilon_never_yields_worse_bound\n    assert abs(sqrt(x, eps) - math.sqrt(x)) <= eps\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:115: in test_smaller_epsilon_never_yields_worse_bound\n    assert abs(sqrt(x, eps) - math.sqrt(x)) <= eps\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_never_yields_worse_bound[17]",
+        "outcome": "timeout",
+        "message": "test_generated.py:115: in test_smaller_epsilon_never_yields_worse_bound\n    assert abs(sqrt(x, eps) - math.sqrt(x)) <= eps\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_minimum_precondition_x_equals_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_epsilon_returns_initial_guess_for_large_x",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[0.01]",
+        "outcome": "timeout",
+        "message": "test_generated.py:136: in test_epsilon_scale_is_respected_for_x_equals_two\n    result = sqrt(2, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[0.0001]",
+        "outcome": "crashed",
+        "message": "test started but did not finish (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_scale_is_respected_for_x_equals_two[1e-06]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": null,
+    "timed_out": true,
+    "duration_seconds": 121.875,
+    "sandbox_error": null,
+    "log_tail": "FFF....F.FF..FFFFFFFFF.FFFFFFFFFFFFFFFFFF.FFFFFF..F"
+  }
+}

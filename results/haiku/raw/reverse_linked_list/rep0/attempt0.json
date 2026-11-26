@@ -1,0 +1,406 @@
+{
+  "prompt": "Write a pytest test file for the Python module `reverse_linked_list`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from reverse_linked_list import reverse_linked_list`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nReverse Linked List\n\nReverses a linked list and returns the new head.\n\nInput:\n    node: The head of a singly-linked list\n\nPrecondition:\n    The input is acyclic\n\nSide effect:\n    Mutates the list nodes' successor pointers\n\nOutput:\n    The head of the reversed linked list\n\n## Source of `reverse_linked_list.py` (line numbers for reference)\n   1 | \n   2 | def reverse_linked_list(node):\n   3 |     prevnode = None\n   4 |     while node:\n   5 |         nextnode = node.successor\n   6 |         node.successor = prevnode\n   7 |         prevnode = node\n   8 |         node = nextnode\n   9 |     return prevnode\n  10 |\n\n## Static analysis\n- def reverse_linked_list(node) (lines 2-9): 0 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom node import Node\nfrom reverse_linked_list import reverse_linked_list\n\nMAX_STEPS = 100_000\n\n\ndef build(values):\n    \"\"\"Build a singly-linked list from values; return the head (or None).\"\"\"\n    head = None\n    for value in reversed(values):\n        head = Node(value, successor=head)\n    return head\n\n\ndef nodes_of(head):\n    \"\"\"Walk the list from head and return the node objects in order.\n\n    Bounded so that a buggy (cyclic) result fails instead of hanging.\n    \"\"\"\n    result = []\n    current = head\n    while current is not None:\n        result.append(current)\n        if len(result) > MAX_STEPS:\n            raise AssertionError(\"list is cyclic or unexpectedly long\")\n        current = current.successor\n    return result\n\n\ndef values_of(head):\n    return [n.value for n in nodes_of(head)]\n\n\n# ---------- empty and single-node cases ----------\n\ndef test_empty_list_returns_none():\n    assert reverse_linked_list(None) is None\n\n\ndef test_single_node_returns_same_node():\n    node = Node(\"only\")\n    result = reverse_linked_list(node)\n    assert result is node\n    assert result.successor is None\n    assert result.value == \"only\"\n\n\ndef test_single_node_successor_stays_none():\n    node = Node(1)\n    reverse_linked_list(node)\n    assert node.successor is None\n\n\n# ---------- small lists, exact values ----------\n\ndef test_two_nodes_are_swapped():\n    a = Node(\"a\")\n    b = Node(\"b\", successor=a)\n    head = b  # list: b -> a\n    result = reverse_linked_list(head)\n    assert result is a\n    assert values_of(result) == [\"a\", \"b\"]\n\n\n@pytest.mark.parametrize(\n    \"values, expected\",\n    [\n        ([1, 2], [2, 1]),\n        ([1, 2, 3], [3, 2, 1]),\n        ([1, 2, 3, 4], [4, 3, 2, 1]),\n        ([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]),\n        ([\"a\", \"b\", \"c\"], [\"c\", \"b\", \"a\"]),\n        ([0, 0, 0], [0, 0, 0]),\n        ([-1, 0, 1], [1, 0, -1]),\n        ([None, 1], [1, None]),\n        ([1, None, 2], [2, None, 1]),\n        ([0, \"\", False, None], [None, False, \"\", 0]),\n        ([1.5, 2.5], [2.5, 1.5]),\n    ],\n)\ndef test_reverses_values_exactly(values, expected):\n    head = build(values)\n    result = reverse_linked_list(head)\n    assert values_of(result) == expected\n\n\n# ---------- pointer structure and identity ----------\n\ndef test_returned_head_is_original_tail():\n    originals = [Node(i) for i in range(5)]\n    for left, right in zip(originals, originals[1:]):\n        left.successor = right\n    result = reverse_linked_list(originals[0])\n    assert result is originals[-1]\n\n\ndef test_original_head_becomes_tail():\n    originals = [Node(i) for i in range(4)]\n    for left, right in zip(originals, originals[1:]):\n        left.successor = right\n    head = originals[0]\n    reverse_linked_list(head)\n    assert head.successor is None\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 5, 10])\ndef test_nodes_are_reused_not_copied(length):\n    originals = [Node(i) for i in range(length)]\n    for left, right in zip(originals, originals[1:]):\n        left.successor = right\n    result = reverse_linked_list(originals[0])\n    reversed_nodes = nodes_of(result)\n    assert len(reversed_nodes) == length\n    for new_node in reversed_nodes:\n        assert any(new_node is old for old in originals)\n    assert [id(n) for n in reversed_nodes] == [id(n) for n in reversed(originals)]\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 6])\ndef test_each_successor_points_to_former_predecessor(length):\n    originals = [Node(i) for i in range(length)]\n    for left, right in zip(originals, originals[1:]):\n        left.successor = right\n    result = reverse_linked_list(originals[0])\n    current = result\n    for expected_next in reversed(originals[:-1]):\n        assert current.successor is expected_next\n        current = current.successor\n    assert current.successor is None\n\n\ndef test_no_nodes_lost_or_added():\n    head = build(list(range(7)))\n    before = nodes_of(head)\n    result = reverse_linked_list(head)\n    after = nodes_of(result)\n    assert len(after) == len(before) == 7\n    assert set(map(id, after)) == set(map(id, before))\n\n\ndef test_values_are_not_modified():\n    head = build([\"x\", \"y\", \"z\"])\n    original_nodes = nodes_of(head)\n    original_values = [n.value for n in original_nodes]\n    reverse_linked_list(head)\n    assert [n.value for n in original_nodes] == original_values\n\n\ndef test_other_attributes_are_not_modified():\n    marker_in = object()\n    marker_out = object()\n    nodes = [\n        Node(i, incoming_nodes=[marker_in], outgoing_nodes=[marker_out])\n        for i in range(3)\n    ]\n    for left, right in zip(nodes, nodes[1:]):\n        left.successor = right\n    reverse_linked_list(nodes[0])\n    for n in nodes:\n        assert n.incoming_nodes == [marker_in]\n        assert n.outgoing_nodes == [marker_out]\n\n\n# ---------- properties ----------\n\ndef test_reversing_twice_restores_original_order():\n    values = [3, 1, 4, 1, 5, 9, 2, 6]\n    head = build(values)\n    once = reverse_linked_list(head)\n    twice = reverse_linked_list(once)\n    assert values_of(twice) == values\n\n\ndef test_reversing_twice_restores_original_head_identity():\n    head = build([10, 20, 30])\n    original_head = head\n    once = reverse_linked_list(head)\n    twice = reverse_linked_list(once)\n    assert twice is original_head\n\n\ndef test_palindrome_values_unchanged():\n    values = [1, 2, 3, 2, 1]\n    result = reverse_linked_list(build(values))\n    assert values_of(result) == values\n\n\ndef test_long_list_reversed_correctly():\n    n = 10_000\n    values = list(range(n))\n    result = reverse_linked_list(build(values))\n    assert values_of(result) == list(reversed(values))\n\n\n# ---------- error conditions ----------\n\n@pytest.mark.parametrize(\"bad_input\", [5, \"abc\", object()])\ndef test_non_node_input_raises_attribute_error(bad_input):\n    with pytest.raises(AttributeError):\n        reverse_linked_list(bad_input)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1427,
+    "output_tokens": 3929,
+    "cost_usd": 0.0020574200000000003,
+    "duration_seconds": 17.57800000000043,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_empty_list_returns_none",
+      "test_single_node_returns_same_node",
+      "test_single_node_successor_stays_none",
+      "test_two_nodes_are_swapped",
+      "test_reverses_values_exactly",
+      "test_returned_head_is_original_tail",
+      "test_original_head_becomes_tail",
+      "test_nodes_are_reused_not_copied",
+      "test_each_successor_points_to_former_predecessor",
+      "test_no_nodes_lost_or_added",
+      "test_values_are_not_modified",
+      "test_other_attributes_are_not_modified",
+      "test_reversing_twice_restores_original_order",
+      "test_reversing_twice_restores_original_head_identity",
+      "test_palindrome_values_unchanged",
+      "test_long_list_reversed_correctly",
+      "test_non_node_input_raises_attribute_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_returns_same_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_successor_stays_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_nodes_are_swapped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values8-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values9-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values10-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_head_is_original_tail",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_head_becomes_tail",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_nodes_lost_or_added",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_are_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_other_attributes_are_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversing_twice_restores_original_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversing_twice_restores_original_head_identity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_palindrome_values_unchanged",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_list_reversed_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[bad_input2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.4530000000004293,
+    "sandbox_error": null,
+    "log_tail": "..................................                                       [100%]\n34 passed in 0.12s\n"
+  },
+  "coverage": {
+    "num_statements": 9,
+    "covered_lines": 9,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_returns_same_node",
+        "outcome": "failed",
+        "message": "test_generated.py:45: in test_single_node_returns_same_node\n    assert result is node\nE   assert None is <node.Node object at 0x71b7057e7470>"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_successor_stays_none",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_nodes_are_swapped",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_two_nodes_are_swapped\n    assert result is a\nE   assert None is <node.Node object at 0x71b704fac500>"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [2, 1]\nE     \nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [3, 2, 1]\nE     \nE     Right contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [4, 3, 2, 1]\nE     \nE     Right contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [5, 4, 3, 2, 1]\nE     \nE     Right contains 5 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   AssertionError: assert [] == ['c', 'b', 'a']\nE     \nE     Right contains 3 more items, first extra item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [0, 0, 0]\nE     \nE     Right contains 3 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [1, 0, -1]\nE     \nE     Right contains 3 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values7-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [1, None]\nE     \nE     Right contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values8-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [2, None, 1]\nE     \nE     Right contains 3 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values9-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   AssertionError: assert [] == [None, False, '', 0]\nE     \nE     Right contains 4 more items, first extra item: None\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverses_values_exactly[values10-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_reverses_values_exactly\n    assert values_of(result) == expected\nE   assert [] == [2.5, 1.5]\nE     \nE     Right contains 2 more items, first extra item: 2.5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_head_is_original_tail",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_returned_head_is_original_tail\n    assert result is originals[-1]\nE   assert None is <node.Node object at 0x71b704fb29f0>"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_head_becomes_tail",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_nodes_are_reused_not_copied\n    assert len(reversed_nodes) == length\nE   assert 0 == 2\nE    +  where 0 = len([])"
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_nodes_are_reused_not_copied\n    assert len(reversed_nodes) == length\nE   assert 0 == 3\nE    +  where 0 = len([])"
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_nodes_are_reused_not_copied\n    assert len(reversed_nodes) == length\nE   assert 0 == 5\nE    +  where 0 = len([])"
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_are_reused_not_copied[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_nodes_are_reused_not_copied\n    assert len(reversed_nodes) == length\nE   assert 0 == 10\nE    +  where 0 = len([])"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:129: in test_each_successor_points_to_former_predecessor\n    assert current.successor is expected_next\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:129: in test_each_successor_points_to_former_predecessor\n    assert current.successor is expected_next\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_successor_points_to_former_predecessor[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:129: in test_each_successor_points_to_former_predecessor\n    assert current.successor is expected_next\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_nodes_lost_or_added",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_no_nodes_lost_or_added\n    assert len(after) == len(before) == 7\nE   assert 0 == 7\nE    +  where 0 = len([])\nE    +  and   7 = len([<node.Node object at 0x71b704fd7680>, <node.Node object at 0x71b704fd7650>, <node.Node object at 0x71b704fd7e00>, <node.Node object at 0x71b704fd4530>, <node.Node object at 0x71b704fd61b0>, <node.Node object at 0x71b704fd7fb0>, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_values_are_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_other_attributes_are_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversing_twice_restores_original_order",
+        "outcome": "failed",
+        "message": "test_generated.py:173: in test_reversing_twice_restores_original_order\n    assert values_of(twice) == values\nE   assert [] == [3, 1, 4, 1, 5, 9, ...]\nE     \nE     Right contains 8 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversing_twice_restores_original_head_identity",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_reversing_twice_restores_original_head_identity\n    assert twice is original_head\nE   assert None is <node.Node object at 0x71b704fd7530>"
+      },
+      {
+        "nodeid": "test_generated.py::test_palindrome_values_unchanged",
+        "outcome": "failed",
+        "message": "test_generated.py:187: in test_palindrome_values_unchanged\n    assert values_of(result) == values\nE   assert [] == [1, 2, 3, 2, 1]\nE     \nE     Right contains 5 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_list_reversed_correctly",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_long_list_reversed_correctly\n    assert values_of(result) == list(reversed(values))\nE   assert [] == [9999, 9998, ...95, 9994, ...]\nE     \nE     Right contains 10000 more items, first extra item: 9999\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_node_input_raises_attribute_error[bad_input2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.3280000000004293,
+    "sandbox_error": null,
+    "log_tail": "____\ntest_generated.py:181: in test_reversing_twice_restores_original_head_identity\n    assert twice is original_head\nE   assert None is <node.Node object at 0x71b704fd7530>\n_______________________ test_palindrome_values_unchanged _______________________\ntest_generated.py:187: in test_palindrome_values_unchanged\n    assert values_of(result) == values\nE   assert [] == [1, 2, 3, 2, 1]\nE     \nE     Right contains 5 more items, first extra item: 1\nE     Use -v to get more diff\n______________________ test_long_list_reversed_correctly _______________________\ntest_generated.py:194: in test_long_list_reversed_correctly\n    assert values_of(result) == list(reversed(values))\nE   assert [] == [9999, 9998, ...95, 9994, ...]\nE     \nE     Right contains 10000 more items, first extra item: 9999\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_node_returns_same_node - assert None is...\nFAILED test_generated.py::test_two_nodes_are_swapped - assert None is <node.N...\nFAILED test_generated.py::test_reverses_values_exactly[values0-expected0] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values1-expected1] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values2-expected2] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values3-expected3] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values4-expected4] - A...\nFAILED test_generated.py::test_reverses_values_exactly[values5-expected5] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values6-expected6] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values7-expected7] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values8-expected8] - a...\nFAILED test_generated.py::test_reverses_values_exactly[values9-expected9] - A...\nFAILED test_generated.py::test_reverses_values_exactly[values10-expected10]\nFAILED test_generated.py::test_returned_head_is_original_tail - assert None i...\nFAILED test_generated.py::test_nodes_are_reused_not_copied[2] - assert 0 == 2\nFAILED test_generated.py::test_nodes_are_reused_not_copied[3] - assert 0 == 3\nFAILED test_generated.py::test_nodes_are_reused_not_copied[5] - assert 0 == 5\nFAILED test_generated.py::test_nodes_are_reused_not_copied[10] - assert 0 == 10\nFAILED test_generated.py::test_each_successor_points_to_former_predecessor[2]\nFAILED test_generated.py::test_each_successor_points_to_former_predecessor[3]\nFAILED test_generated.py::test_each_successor_points_to_former_predecessor[6]\nFAILED test_generated.py::test_no_nodes_lost_or_added - assert 0 == 7\nFAILED test_generated.py::test_reversing_twice_restores_original_order - asse...\nFAILED test_generated.py::test_reversing_twice_restores_original_head_identity\nFAILED test_generated.py::test_palindrome_values_unchanged - assert [] == [1,...\nFAILED test_generated.py::test_long_list_reversed_correctly - assert [] == [9...\n26 failed, 8 passed in 0.46s\n"
+  }
+}

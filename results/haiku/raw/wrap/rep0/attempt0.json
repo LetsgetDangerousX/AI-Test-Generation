@@ -1,0 +1,1489 @@
+{
+  "prompt": "Write a pytest test file for the Python module `wrap`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from wrap import wrap`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nWrap Text\n\nGiven a long string and a column width, break the string on spaces into a list of lines such that each line is no longer than the column width.\n\nInput:\n    text: The starting text.\n    cols: The target column width, i.e. the maximum length of any single line after wrapping.\n\nPrecondition:\n    cols > 0.\n\nOutput:\n    An ordered list of strings, each no longer than the column width, such that the concatenation of the strings returns the original text,\nand such that no word in the original text is broken into two parts unless necessary.  The original amount of spaces are preserved (e.g. spaces\nat the start or end of each line aren't trimmed.),Wrapping Text\n\n## Source of `wrap.py` (line numbers for reference)\n   1 | \n   2 | def wrap(text, cols):\n   3 |     lines = []\n   4 |     while len(text) > cols:\n   5 |         end = text.rfind(' ', 0, cols + 1)\n   6 |         if end == -1:\n   7 |             end = cols\n   8 |         line, text = text[:end], text[end:]\n   9 |         lines.append(line)\n  10 | \n  11 |     lines.append(text)\n  12 |     return lines\n  13 |\n\n## Static analysis\n- def wrap(text, cols) (lines 2-12): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom wrap import wrap\n\n\n# Each case was traced by hand against the implementation. Inputs that would\n# make the loop stop making progress (a space at index 0 of the remaining\n# text inside the search window) are deliberately excluded, because calling\n# wrap on them never returns.\nCASES = [\n    (\"\", 5, [\"\"]),\n    (\"abc\", 5, [\"abc\"]),\n    (\"abcde\", 5, [\"abcde\"]),\n    (\"abcd\", 3, [\"abc\", \"d\"]),\n    (\"abcdef\", 5, [\"abcde\", \"f\"]),\n    (\"abcdefghij\", 5, [\"abcde\", \"fghij\"]),\n    (\"abcdefghijk\", 5, [\"abcde\", \"fghij\", \"k\"]),\n    (\"a\", 1, [\"a\"]),\n    (\"abc\", 1, [\"a\", \"b\", \"c\"]),\n    (\" abc\", 10, [\" abc\"]),\n    (\"hello world\", 6, [\"hello\", \" world\"]),\n    (\"hello world foo\", 11, [\"hello world\", \" foo\"]),\n    (\"abcde fgh\", 5, [\"abcde\", \" fgh\"]),\n    (\"abcdef gh\", 5, [\"abcde\", \"f gh\"]),\n    (\"abcd ef\", 4, [\"abcd\", \" ef\"]),\n    (\"ab cd ef\", 5, [\"ab cd\", \" ef\"]),\n    (\"aaa bbb ccc ddd\", 7, [\"aaa bbb\", \" ccc\", \" ddd\"]),\n    (\"abcdefghij klm\", 4, [\"abcd\", \"efgh\", \"ij\", \" klm\"]),\n    (\"supercalifragilistic\", 5, [\"super\", \"calif\", \"ragil\", \"istic\"]),\n    (\"abcdefgh ij\", 5, [\"abcde\", \"fgh\", \" ij\"]),\n    (\"a  b\", 3, [\"a \", \" b\"]),\n    (\"abc   \", 4, [\"abc \", \"  \"]),\n    (\"the quick brown fox\", 10, [\"the quick\", \" brown fox\"]),\n    (\"the quick brown fox jumps\", 10, [\"the quick\", \" brown\", \" fox jumps\"]),\n]\n\n\n@pytest.mark.parametrize(\"text,cols,expected\", CASES)\ndef test_expected_output(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n@pytest.mark.parametrize(\"text,cols,expected\", CASES)\ndef test_every_line_fits_within_cols(text, cols, expected):\n    for line in wrap(text, cols):\n        assert len(line) <= cols\n\n\n@pytest.mark.parametrize(\"text,cols,expected\", CASES)\ndef test_concatenation_restores_original_text(text, cols, expected):\n    assert \"\".join(wrap(text, cols)) == text\n\n\n@pytest.mark.parametrize(\"text,cols,expected\", CASES)\ndef test_result_is_list_of_strings(text, cols, expected):\n    result = wrap(text, cols)\n    assert isinstance(result, list)\n    assert all(isinstance(line, str) for line in result)\n\n\n@pytest.mark.parametrize(\"text,cols,expected\", CASES)\ndef test_line_count_matches_expected(text, cols, expected):\n    assert len(wrap(text, cols)) == len(expected)\n\n\ndef test_empty_string_returns_single_empty_line():\n    assert wrap(\"\", 10) == [\"\"]\n\n\ndef test_text_exactly_cols_long_is_not_wrapped():\n    assert wrap(\"abcdefghij\", 10) == [\"abcdefghij\"]\n\n\ndef test_text_one_char_over_cols_is_wrapped():\n    assert wrap(\"abcdefghijk\", 10) == [\"abcdefghij\", \"k\"]\n\n\ndef test_text_shorter_than_cols_is_single_line():\n    assert wrap(\"hi\", 80) == [\"hi\"]\n\n\ndef test_hard_break_when_no_space_in_window():\n    assert wrap(\"abcdefghij\", 4) == [\"abcd\", \"efgh\", \"ij\"]\n\n\ndef test_space_at_index_cols_stays_on_first_line():\n    # Space at index 5 (== cols) is the last allowed break point.\n    assert wrap(\"abcde fgh\", 5) == [\"abcde\", \" fgh\"]\n\n\ndef test_space_at_index_cols_plus_one_is_not_used():\n    # The space at index 6 is beyond cols, so the word must be hard-broken.\n    assert wrap(\"abcdef gh\", 5) == [\"abcde\", \"f gh\"]\n\n\ndef test_breaks_at_last_space_that_fits():\n    assert wrap(\"aaa bbb ccc\", 8) == [\"aaa bbb\", \" ccc\"]\n\n\ndef test_word_longer_than_cols_is_split():\n    assert wrap(\"supercalifragilistic\", 5) == [\n        \"super\",\n        \"calif\",\n        \"ragil\",\n        \"istic\",\n    ]\n\n\ndef test_long_word_followed_by_space_is_split_then_wrapped():\n    assert wrap(\"abcdefgh ij\", 5) == [\"abcde\", \"fgh\", \" ij\"]\n\n\ndef test_words_not_broken_when_they_fit():\n    result = wrap(\"the quick brown fox\", 10)\n    assert result == [\"the quick\", \" brown fox\"]\n    assert \"quick\" in result[0]\n    assert \"brown\" in result[1]\n\n\ndef test_double_space_is_preserved_across_break():\n    assert wrap(\"a  b\", 3) == [\"a \", \" b\"]\n    assert \"\".join(wrap(\"a  b\", 3)) == \"a  b\"\n\n\ndef test_trailing_spaces_are_preserved():\n    assert wrap(\"abc   \", 4) == [\"abc \", \"  \"]\n\n\ndef test_leading_space_is_preserved_when_no_break_needed():\n    assert wrap(\" abc\", 10) == [\" abc\"]\n\n\ndef test_single_char_width_splits_every_char():\n    assert wrap(\"abc\", 1) == [\"a\", \"b\", \"c\"]\n\n\ndef test_single_char_text_with_width_one():\n    assert wrap(\"a\", 1) == [\"a\"]\n\n\ndef test_long_unbroken_string_line_count_and_tail():\n    text = \"x\" * 10000\n    result = wrap(text, 7)\n    assert len(result) == 1429\n    assert all(len(line) == 7 for line in result[:-1])\n    assert result[-1] == \"x\" * 4\n    assert \"\".join(result) == text\n\n\ndef test_long_repeated_words_invariants():\n    text = \"ab \" * 1000\n    result = wrap(text, 10)\n    assert \"\".join(result) == text\n    assert all(len(line) <= 10 for line in result)\n\n\n@pytest.mark.parametrize(\n    \"bad_text,cols\",\n    [\n        (None, 5),\n        (123, 5),\n        (\"abc\", \"5\"),\n    ],\n)\ndef test_invalid_argument_types_raise_type_error(bad_text, cols):\n    with pytest.raises(TypeError):\n        wrap(bad_text, cols)\n\n\ndef test_float_cols_raises_type_error():\n    with pytest.raises(TypeError):\n        wrap(\"abcdef\", 2.5)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1336,
+    "output_tokens": 11485,
+    "cost_usd": 0.00583432,
+    "duration_seconds": 49.04699999999957,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_expected_output",
+      "test_every_line_fits_within_cols",
+      "test_concatenation_restores_original_text",
+      "test_result_is_list_of_strings",
+      "test_line_count_matches_expected",
+      "test_empty_string_returns_single_empty_line",
+      "test_text_exactly_cols_long_is_not_wrapped",
+      "test_text_one_char_over_cols_is_wrapped",
+      "test_text_shorter_than_cols_is_single_line",
+      "test_hard_break_when_no_space_in_window",
+      "test_space_at_index_cols_stays_on_first_line",
+      "test_space_at_index_cols_plus_one_is_not_used",
+      "test_breaks_at_last_space_that_fits",
+      "test_word_longer_than_cols_is_split",
+      "test_long_word_followed_by_space_is_split_then_wrapped",
+      "test_words_not_broken_when_they_fit",
+      "test_double_space_is_preserved_across_break",
+      "test_trailing_spaces_are_preserved",
+      "test_leading_space_is_preserved_when_no_break_needed",
+      "test_single_char_width_splits_every_char",
+      "test_single_char_text_with_width_one",
+      "test_long_unbroken_string_line_count_and_tail",
+      "test_long_repeated_words_invariants",
+      "test_invalid_argument_types_raise_type_error",
+      "test_float_cols_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_expected_output[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[the quick brown fox jumps-10-expected23]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['the quick',...ox', ' jumps'] == ['the quick',... ' fox jumps']\nE     \nE     At index 1 diff: ' brown fox' != ' brown'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_string_returns_single_empty_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_not_wrapped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_char_over_cols_is_wrapped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_shorter_than_cols_is_single_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_hard_break_when_no_space_in_window",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_at_index_cols_stays_on_first_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_at_index_cols_plus_one_is_not_used",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_at_last_space_that_fits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_word_longer_than_cols_is_split",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_followed_by_space_is_split_then_wrapped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_words_not_broken_when_they_fit",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_double_space_is_preserved_across_break",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_trailing_spaces_are_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_space_is_preserved_when_no_break_needed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_char_width_splits_every_char",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_char_text_with_width_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_unbroken_string_line_count_and_tail",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_repeated_words_invariants",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[None-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[123-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[abc-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.9539999999997235,
+    "sandbox_error": null,
+    "log_tail": ".......................F................................................ [ 50%]\n......................................................................   [100%]\n=================================== FAILURES ===================================\n________ test_expected_output[the quick brown fox jumps-10-expected23] _________\ntest_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['the quick',...ox', ' jumps'] == ['the quick',... ' fox jumps']\nE     \nE     At index 1 diff: ' brown fox' != ' brown'\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_expected_output[the quick brown fox jumps-10-expected23]\n1 failed, 141 passed in 0.88s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_expected_output[-5-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc-5-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcde-5-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['abcde']\nE     \nE     Right contains one more item: 'abcde'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcd-3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc'] == ['abc', 'd']\nE     \nE     Right contains one more item: 'd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdef-5-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'f']\nE     \nE     Right contains one more item: 'f'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghij-5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'fghij']\nE     \nE     Right contains one more item: 'fghij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghijk-5-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde', 'fghij'] == ['abcde', 'fghij', 'k']\nE     \nE     Right contains one more item: 'k'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[a-1-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc-1-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a', 'b'] == ['a', 'b', 'c']\nE     \nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[ abc-10-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == [' abc']\nE     \nE     Right contains one more item: ' abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[hello world-6-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello'] == ['hello', ' world']\nE     \nE     Right contains one more item: ' world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[hello world foo-11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello world'] == ['hello world', ' foo']\nE     \nE     Right contains one more item: ' foo'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcde fgh-5-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', ' fgh']\nE     \nE     Right contains one more item: ' fgh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdef gh-5-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'f gh']\nE     \nE     Right contains one more item: 'f gh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcd ef-4-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd'] == ['abcd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[ab cd ef-5-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab cd'] == ['ab cd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['aaa bbb', ' ccc'] == ['aaa bbb', ' ccc', ' ddd']\nE     \nE     Right contains one more item: ' ddd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefghij klm-4-expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd', 'efgh', 'ij'] == ['abcd', 'efgh', 'ij', ' klm']\nE     \nE     Right contains one more item: ' klm'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[supercalifragilistic-5-expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['super', 'calif', 'ragil'] == ['super', 'ca...gil', 'istic']\nE     \nE     Right contains one more item: 'istic'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abcdefgh ij-5-expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde', 'fgh'] == ['abcde', 'fgh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[a  b-3-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a '] == ['a ', ' b']\nE     \nE     Right contains one more item: ' b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[abc   -4-expected21]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc '] == ['abc ', '  ']\nE     \nE     Right contains one more item: '  '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_expected_output[the quick brown fox-10-expected22]",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_expected_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['the quick'] == ['the quick', ' brown fox']\nE     \nE     Right contains one more item: ' brown fox'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_line_fits_within_cols[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc-5-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'abc'\nE     \nE     - abc"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcde-5-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'abcde'\nE     \nE     - abcde"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcd-3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abc' == 'abcd'\nE     \nE     - abcd\nE     ?    -\nE     + abc"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdef-5-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcde' == 'abcdef'\nE     \nE     - abcdef\nE     ?      -\nE     + abcde"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghij-5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcde' == 'abcdefghij'\nE     \nE     - abcdefghij\nE     + abcde"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghijk-5-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdefghij' == 'abcdefghijk'\nE     \nE     - abcdefghijk\nE     ?           -\nE     + abcdefghij"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[a-1-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'a'\nE     \nE     - a"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc-1-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab' == 'abc'\nE     \nE     - abc\nE     ?   -\nE     + ab"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[ abc-10-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == ' abc'\nE     \nE     -  abc"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[hello world-6-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'hello' == 'hello world'\nE     \nE     - hello world\nE     + hello"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[hello world foo-11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'hello world' == 'hello world foo'\nE     \nE     - hello world foo\nE     ?            ----\nE     + hello world"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcde fgh-5-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcde' == 'abcde fgh'\nE     \nE     - abcde fgh\nE     + abcde"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdef gh-5-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcde' == 'abcdef gh'\nE     \nE     - abcdef gh\nE     + abcde"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcd ef-4-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcd' == 'abcd ef'\nE     \nE     - abcd ef\nE     + abcd"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[ab cd ef-5-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab cd' == 'ab cd ef'\nE     \nE     - ab cd ef\nE     ?      ---\nE     + ab cd"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'aaa bbb ccc' == 'aaa bbb ccc ddd'\nE     \nE     - aaa bbb ccc ddd\nE     ?            ----\nE     + aaa bbb ccc"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefghij klm-4-expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdefghij' == 'abcdefghij klm'\nE     \nE     - abcdefghij klm\nE     ?           ----\nE     + abcdefghij"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[supercalifragilistic-5-expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'supercalifragil' == 'supercalifragilistic'\nE     \nE     - supercalifragilistic\nE     ?                -----\nE     + supercalifragil"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abcdefgh ij-5-expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdefgh' == 'abcdefgh ij'\nE     \nE     - abcdefgh ij\nE     ?         ---\nE     + abcdefgh"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[a  b-3-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a ' == 'a  b'\nE     \nE     - a  b\nE     + a"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[abc   -4-expected21]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abc ' == 'abc   '\nE     \nE     - abc   \nE     ?     --\nE     + abc"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[the quick brown fox-10-expected22]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'the quick' == 'the quick brown fox'\nE     \nE     - the quick brown fox\nE     + the quick"
+      },
+      {
+        "nodeid": "test_generated.py::test_concatenation_restores_original_text[the quick brown fox jumps-10-expected23]",
+        "outcome": "failed",
+        "message": "test_generated.py:51: in test_concatenation_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'the quick brown fox' == 'the quick brown fox jumps'\nE     \nE     - the quick brown fox jumps\nE     ?                    ------\nE     + the quick brown fox"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[-5-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcde-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcd-3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdef-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghij-5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghijk-5-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[a-1-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc-1-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[ abc-10-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[hello world-6-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[hello world foo-11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcde fgh-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdef gh-5-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcd ef-4-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[ab cd ef-5-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefghij klm-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[supercalifragilistic-5-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abcdefgh ij-5-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[a  b-3-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[abc   -4-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[the quick brown fox-10-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_list_of_strings[the quick brown fox jumps-10-expected23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[-5-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = wrap('', 5)\nE    +  and   1 = len([''])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc-5-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = wrap('abc', 5)\nE    +  and   1 = len(['abc'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcde-5-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = wrap('abcde', 5)\nE    +  and   1 = len(['abcde'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcd-3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abc'])\nE    +    where ['abc'] = wrap('abcd', 3)\nE    +  and   2 = len(['abc', 'd'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdef-5-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abcde'])\nE    +    where ['abcde'] = wrap('abcdef', 5)\nE    +  and   2 = len(['abcde', 'f'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghij-5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abcde'])\nE    +    where ['abcde'] = wrap('abcdefghij', 5)\nE    +  and   2 = len(['abcde', 'fghij'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghijk-5-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len(['abcde', 'fghij'])\nE    +    where ['abcde', 'fghij'] = wrap('abcdefghijk', 5)\nE    +  and   3 = len(['abcde', 'fghij', 'k'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[a-1-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = wrap('a', 1)\nE    +  and   1 = len(['a'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc-1-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len(['a', 'b'])\nE    +    where ['a', 'b'] = wrap('abc', 1)\nE    +  and   3 = len(['a', 'b', 'c'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[ abc-10-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 0 == 1\nE    +  where 0 = len([])\nE    +    where [] = wrap(' abc', 10)\nE    +  and   1 = len([' abc'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[hello world-6-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['hello'])\nE    +    where ['hello'] = wrap('hello world', 6)\nE    +  and   2 = len(['hello', ' world'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[hello world foo-11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['hello world'])\nE    +    where ['hello world'] = wrap('hello world foo', 11)\nE    +  and   2 = len(['hello world', ' foo'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcde fgh-5-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abcde'])\nE    +    where ['abcde'] = wrap('abcde fgh', 5)\nE    +  and   2 = len(['abcde', ' fgh'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdef gh-5-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abcde'])\nE    +    where ['abcde'] = wrap('abcdef gh', 5)\nE    +  and   2 = len(['abcde', 'f gh'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcd ef-4-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abcd'])\nE    +    where ['abcd'] = wrap('abcd ef', 4)\nE    +  and   2 = len(['abcd', ' ef'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[ab cd ef-5-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['ab cd'])\nE    +    where ['ab cd'] = wrap('ab cd ef', 5)\nE    +  and   2 = len(['ab cd', ' ef'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[aaa bbb ccc ddd-7-expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len(['aaa bbb', ' ccc'])\nE    +    where ['aaa bbb', ' ccc'] = wrap('aaa bbb ccc ddd', 7)\nE    +  and   3 = len(['aaa bbb', ' ccc', ' ddd'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefghij klm-4-expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 3 == 4\nE    +  where 3 = len(['abcd', 'efgh', 'ij'])\nE    +    where ['abcd', 'efgh', 'ij'] = wrap('abcdefghij klm', 4)\nE    +  and   4 = len(['abcd', 'efgh', 'ij', ' klm'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[supercalifragilistic-5-expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 3 == 4\nE    +  where 3 = len(['super', 'calif', 'ragil'])\nE    +    where ['super', 'calif', 'ragil'] = wrap('supercalifragilistic', 5)\nE    +  and   4 = len(['super', 'calif', 'ragil', 'istic'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abcdefgh ij-5-expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len(['abcde', 'fgh'])\nE    +    where ['abcde', 'fgh'] = wrap('abcdefgh ij', 5)\nE    +  and   3 = len(['abcde', 'fgh', ' ij'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[a  b-3-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['a '])\nE    +    where ['a '] = wrap('a  b', 3)\nE    +  and   2 = len(['a ', ' b'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[abc   -4-expected21]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['abc '])\nE    +    where ['abc '] = wrap('abc   ', 4)\nE    +  and   2 = len(['abc ', '  '])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[the quick brown fox-10-expected22]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 1 == 2\nE    +  where 1 = len(['the quick'])\nE    +    where ['the quick'] = wrap('the quick brown fox', 10)\nE    +  and   2 = len(['the quick', ' brown fox'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_line_count_matches_expected[the quick brown fox jumps-10-expected23]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_line_count_matches_expected\n    assert len(wrap(text, cols)) == len(expected)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len(['the quick', ' brown fox'])\nE    +    where ['the quick', ' brown fox'] = wrap('the quick brown fox jumps', 10)\nE    +  and   3 = len(['the quick', ' brown', ' fox jumps'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_string_returns_single_empty_line",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_empty_string_returns_single_empty_line\n    assert wrap(\"\", 10) == [\"\"]\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_exactly_cols_long_is_not_wrapped",
+        "outcome": "failed",
+        "message": "test_generated.py:71: in test_text_exactly_cols_long_is_not_wrapped\n    assert wrap(\"abcdefghij\", 10) == [\"abcdefghij\"]\nE   AssertionError: assert [] == ['abcdefghij']\nE     \nE     Right contains one more item: 'abcdefghij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_one_char_over_cols_is_wrapped",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_text_one_char_over_cols_is_wrapped\n    assert wrap(\"abcdefghijk\", 10) == [\"abcdefghij\", \"k\"]\nE   AssertionError: assert ['abcdefghij'] == ['abcdefghij', 'k']\nE     \nE     Right contains one more item: 'k'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_shorter_than_cols_is_single_line",
+        "outcome": "failed",
+        "message": "test_generated.py:79: in test_text_shorter_than_cols_is_single_line\n    assert wrap(\"hi\", 80) == [\"hi\"]\nE   AssertionError: assert [] == ['hi']\nE     \nE     Right contains one more item: 'hi'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_hard_break_when_no_space_in_window",
+        "outcome": "failed",
+        "message": "test_generated.py:83: in test_hard_break_when_no_space_in_window\n    assert wrap(\"abcdefghij\", 4) == [\"abcd\", \"efgh\", \"ij\"]\nE   AssertionError: assert ['abcd', 'efgh'] == ['abcd', 'efgh', 'ij']\nE     \nE     Right contains one more item: 'ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_at_index_cols_stays_on_first_line",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_space_at_index_cols_stays_on_first_line\n    assert wrap(\"abcde fgh\", 5) == [\"abcde\", \" fgh\"]\nE   AssertionError: assert ['abcde'] == ['abcde', ' fgh']\nE     \nE     Right contains one more item: ' fgh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_at_index_cols_plus_one_is_not_used",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_space_at_index_cols_plus_one_is_not_used\n    assert wrap(\"abcdef gh\", 5) == [\"abcde\", \"f gh\"]\nE   AssertionError: assert ['abcde'] == ['abcde', 'f gh']\nE     \nE     Right contains one more item: 'f gh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_at_last_space_that_fits",
+        "outcome": "failed",
+        "message": "test_generated.py:97: in test_breaks_at_last_space_that_fits\n    assert wrap(\"aaa bbb ccc\", 8) == [\"aaa bbb\", \" ccc\"]\nE   AssertionError: assert ['aaa bbb'] == ['aaa bbb', ' ccc']\nE     \nE     Right contains one more item: ' ccc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_word_longer_than_cols_is_split",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_word_longer_than_cols_is_split\n    assert wrap(\"supercalifragilistic\", 5) == [\nE   AssertionError: assert ['super', 'calif', 'ragil'] == ['super', 'ca...gil', 'istic']\nE     \nE     Right contains one more item: 'istic'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_followed_by_space_is_split_then_wrapped",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_long_word_followed_by_space_is_split_then_wrapped\n    assert wrap(\"abcdefgh ij\", 5) == [\"abcde\", \"fgh\", \" ij\"]\nE   AssertionError: assert ['abcde', 'fgh'] == ['abcde', 'fgh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_words_not_broken_when_they_fit",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_words_not_broken_when_they_fit\n    assert result == [\"the quick\", \" brown fox\"]\nE   AssertionError: assert ['the quick'] == ['the quick', ' brown fox']\nE     \nE     Right contains one more item: ' brown fox'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_double_space_is_preserved_across_break",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_double_space_is_preserved_across_break\n    assert wrap(\"a  b\", 3) == [\"a \", \" b\"]\nE   AssertionError: assert ['a '] == ['a ', ' b']\nE     \nE     Right contains one more item: ' b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_trailing_spaces_are_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:126: in test_trailing_spaces_are_preserved\n    assert wrap(\"abc   \", 4) == [\"abc \", \"  \"]\nE   AssertionError: assert ['abc '] == ['abc ', '  ']\nE     \nE     Right contains one more item: '  '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_space_is_preserved_when_no_break_needed",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_leading_space_is_preserved_when_no_break_needed\n    assert wrap(\" abc\", 10) == [\" abc\"]\nE   AssertionError: assert [] == [' abc']\nE     \nE     Right contains one more item: ' abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_char_width_splits_every_char",
+        "outcome": "failed",
+        "message": "test_generated.py:134: in test_single_char_width_splits_every_char\n    assert wrap(\"abc\", 1) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a', 'b'] == ['a', 'b', 'c']\nE     \nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_char_text_with_width_one",
+        "outcome": "failed",
+        "message": "test_generated.py:138: in test_single_char_text_with_width_one\n    assert wrap(\"a\", 1) == [\"a\"]\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_unbroken_string_line_count_and_tail",
+        "outcome": "failed",
+        "message": "test_generated.py:144: in test_long_unbroken_string_line_count_and_tail\n    assert len(result) == 1429\nE   AssertionError: assert 1428 == 1429\nE    +  where 1428 = len(['xxxxxxx', 'xxxxxxx', 'xxxxxxx', 'xxxxxxx', 'xxxxxxx', 'xxxxxxx', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_repeated_words_invariants",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_long_repeated_words_invariants\n    assert \"\".join(result) == text\nE   AssertionError: assert 'ab ab ab ab ...b ab ab ab ab' == 'ab ab ab ab ... ab ab ab ab '\nE     \nE     Skipping 2985 identical leading characters in diff, use -v to show\nE     - ab ab ab ab ab \nE     ?            ----\nE     + ab ab ab ab"
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[None-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[123-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_invalid_argument_types_raise_type_error[abc-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_cols_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.234000000000378,
+    "sandbox_error": null,
+    "log_tail": "line_count_matches_expected[abcdefghijk-5-expected6]\nFAILED test_generated.py::test_line_count_matches_expected[a-1-expected7] - A...\nFAILED test_generated.py::test_line_count_matches_expected[abc-1-expected8]\nFAILED test_generated.py::test_line_count_matches_expected[ abc-10-expected9]\nFAILED test_generated.py::test_line_count_matches_expected[hello world-6-expected10]\nFAILED test_generated.py::test_line_count_matches_expected[hello world foo-11-expected11]\nFAILED test_generated.py::test_line_count_matches_expected[abcde fgh-5-expected12]\nFAILED test_generated.py::test_line_count_matches_expected[abcdef gh-5-expected13]\nFAILED test_generated.py::test_line_count_matches_expected[abcd ef-4-expected14]\nFAILED test_generated.py::test_line_count_matches_expected[ab cd ef-5-expected15]\nFAILED test_generated.py::test_line_count_matches_expected[aaa bbb ccc ddd-7-expected16]\nFAILED test_generated.py::test_line_count_matches_expected[abcdefghij klm-4-expected17]\nFAILED test_generated.py::test_line_count_matches_expected[supercalifragilistic-5-expected18]\nFAILED test_generated.py::test_line_count_matches_expected[abcdefgh ij-5-expected19]\nFAILED test_generated.py::test_line_count_matches_expected[a  b-3-expected20]\nFAILED test_generated.py::test_line_count_matches_expected[abc   -4-expected21]\nFAILED test_generated.py::test_line_count_matches_expected[the quick brown fox-10-expected22]\nFAILED test_generated.py::test_line_count_matches_expected[the quick brown fox jumps-10-expected23]\nFAILED test_generated.py::test_empty_string_returns_single_empty_line - Asser...\nFAILED test_generated.py::test_text_exactly_cols_long_is_not_wrapped - Assert...\nFAILED test_generated.py::test_text_one_char_over_cols_is_wrapped - Assertion...\nFAILED test_generated.py::test_text_shorter_than_cols_is_single_line - Assert...\nFAILED test_generated.py::test_hard_break_when_no_space_in_window - Assertion...\nFAILED test_generated.py::test_space_at_index_cols_stays_on_first_line - Asse...\nFAILED test_generated.py::test_space_at_index_cols_plus_one_is_not_used - Ass...\nFAILED test_generated.py::test_breaks_at_last_space_that_fits - AssertionErro...\nFAILED test_generated.py::test_word_longer_than_cols_is_split - AssertionErro...\nFAILED test_generated.py::test_long_word_followed_by_space_is_split_then_wrapped\nFAILED test_generated.py::test_words_not_broken_when_they_fit - AssertionErro...\nFAILED test_generated.py::test_double_space_is_preserved_across_break - Asser...\nFAILED test_generated.py::test_trailing_spaces_are_preserved - AssertionError...\nFAILED test_generated.py::test_leading_space_is_preserved_when_no_break_needed\nFAILED test_generated.py::test_single_char_width_splits_every_char - Assertio...\nFAILED test_generated.py::test_single_char_text_with_width_one - AssertionErr...\nFAILED test_generated.py::test_long_unbroken_string_line_count_and_tail - Ass...\nFAILED test_generated.py::test_long_repeated_words_invariants - AssertionErro...\n88 failed, 53 passed, 1 deselected in 2.15s\n"
+  }
+}

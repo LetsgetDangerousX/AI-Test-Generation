@@ -1,0 +1,564 @@
+{
+  "prompt": "Write a pytest test file for the Python module `powerset`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from powerset import powerset`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nPower Set\n\nInput:\n    arr: A list\n\nPrecondition:\n    arr has no duplicate elements\n\nOutput:\n    A list of lists, each representing a different subset of arr. The empty set is always a subset of arr, and arr is always a subset of arr.\n\nExample:\n    >>> powerset(['a', 'b', 'c'])\n    [[], ['c'], ['b'], ['b', 'c'], ['a'], ['a', 'c'], ['a', 'b'], ['a', 'b', 'c']]\n\n## Source of `powerset.py` (line numbers for reference)\n   1 | \n   2 | def powerset(arr):\n   3 |     if arr:\n   4 |         first, *rest = arr\n   5 |         rest_subsets = powerset(rest)\n   6 |         return rest_subsets + [[first] + subset for subset in rest_subsets]\n   7 |     else:\n   8 |         return [[]]\n   9 |\n\n## Static analysis\n- def powerset(arr) (lines 2-8): 1 branch point(s); 1 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\nfrom math import comb\n\nimport pytest\n\nfrom powerset import powerset\n\n\ndef _reference_subsets(arr):\n    \"\"\"Every subset of arr as a tuple, computed independently with itertools.\"\"\"\n    return {\n        tuple(combo)\n        for size in range(len(arr) + 1)\n        for combo in itertools.combinations(arr, size)\n    }\n\n\n# ---------------------------------------------------------------------------\n# Exact-value tests\n# ---------------------------------------------------------------------------\n\ndef test_empty_list_returns_only_empty_subset():\n    assert powerset([]) == [[]]\n\n\ndef test_single_element_list():\n    assert powerset(['a']) == [[], ['a']]\n\n\ndef test_two_element_list_exact_order():\n    assert powerset(['a', 'b']) == [[], ['b'], ['a'], ['a', 'b']]\n\n\ndef test_three_element_list_matches_spec_example_exactly():\n    assert powerset(['a', 'b', 'c']) == [\n        [],\n        ['c'],\n        ['b'],\n        ['b', 'c'],\n        ['a'],\n        ['a', 'c'],\n        ['a', 'b'],\n        ['a', 'b', 'c'],\n    ]\n\n\ndef test_zero_is_treated_as_a_normal_element():\n    assert powerset([0]) == [[], [0]]\n\n\ndef test_none_as_an_element_is_a_normal_element():\n    assert powerset([None, 0]) == [[], [0], [None], [None, 0]]\n\n\ndef test_mixed_types_exact():\n    assert powerset([1, 'a']) == [[], ['a'], [1], [1, 'a']]\n\n\ndef test_tuple_elements_are_treated_as_opaque_items():\n    assert powerset([(1, 2), (3,)]) == [[], [(3,)], [(1, 2)], [(1, 2), (3,)]]\n\n\n# ---------------------------------------------------------------------------\n# Structural properties\n# ---------------------------------------------------------------------------\n\ndef test_result_is_a_list_of_lists():\n    result = powerset(['x', 'y', 'z'])\n    assert isinstance(result, list)\n    for subset in result:\n        assert isinstance(subset, list)\n\n\n@pytest.mark.parametrize(\"n\", range(0, 11))\ndef test_number_of_subsets_is_two_to_the_n(n):\n    arr = list(range(n))\n    assert len(powerset(arr)) == 2 ** n\n\n\n@pytest.mark.parametrize(\"n\", range(0, 6))\ndef test_subset_sizes_match_binomial_coefficients(n):\n    arr = list(range(n))\n    result = powerset(arr)\n    for size in range(n + 1):\n        count = sum(1 for s in result if len(s) == size)\n        assert count == comb(n, size)\n\n\ndef test_empty_set_appears_exactly_once():\n    result = powerset(['a', 'b', 'c', 'd'])\n    assert result.count([]) == 1\n\n\ndef test_full_set_appears_exactly_once():\n    arr = ['a', 'b', 'c', 'd']\n    result = powerset(arr)\n    assert result.count(arr) == 1\n\n\n@pytest.mark.parametrize(\n    \"arr\",\n    [\n        [],\n        ['a'],\n        ['a', 'b'],\n        ['a', 'b', 'c'],\n        [1, 2, 3, 4],\n        ['x', 1, None, (2, 3)],\n        list(range(8)),\n    ],\n    ids=[\"empty\", \"one\", \"two\", \"three\", \"ints4\", \"mixed\", \"range8\"],\n)\ndef test_contains_every_subset_exactly_as_a_set(arr):\n    result = powerset(arr)\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\n\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 5, 8, 10])\ndef test_no_duplicate_subsets(n):\n    arr = list(range(n))\n    result = powerset(arr)\n    assert len({tuple(s) for s in result}) == len(result)\n\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 5, 8])\ndef test_every_subset_only_contains_input_elements(n):\n    arr = [f\"e{i}\" for i in range(n)]\n    for subset in powerset(arr):\n        for item in subset:\n            assert item in arr\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 5, 8])\ndef test_elements_within_each_subset_keep_input_order(n):\n    arr = [f\"e{i}\" for i in range(n)]\n    for subset in powerset(arr):\n        indices = [arr.index(item) for item in subset]\n        assert indices == sorted(indices)\n\n\ndef test_subsets_do_not_share_mutable_state():\n    first = powerset(['a'])\n    first[1].append('mutated')\n    second = powerset(['a'])\n    assert second == [[], ['a']]\n\n\ndef test_input_list_is_not_mutated():\n    arr = ['a', 'b', 'c']\n    snapshot = list(arr)\n    powerset(arr)\n    assert arr == snapshot\n\n\ndef test_repeated_calls_give_equal_results():\n    arr = ['p', 'q', 'r', 's']\n    assert powerset(arr) == powerset(arr)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1252,
+    "output_tokens": 4218,
+    "cost_usd": 0.0021997900000000005,
+    "duration_seconds": 21.57799999999952,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_empty_list_returns_only_empty_subset",
+      "test_single_element_list",
+      "test_two_element_list_exact_order",
+      "test_three_element_list_matches_spec_example_exactly",
+      "test_zero_is_treated_as_a_normal_element",
+      "test_none_as_an_element_is_a_normal_element",
+      "test_mixed_types_exact",
+      "test_tuple_elements_are_treated_as_opaque_items",
+      "test_result_is_a_list_of_lists",
+      "test_number_of_subsets_is_two_to_the_n",
+      "test_subset_sizes_match_binomial_coefficients",
+      "test_empty_set_appears_exactly_once",
+      "test_full_set_appears_exactly_once",
+      "test_contains_every_subset_exactly_as_a_set",
+      "test_no_duplicate_subsets",
+      "test_every_subset_only_contains_input_elements",
+      "test_elements_within_each_subset_keep_input_order",
+      "test_subsets_do_not_share_mutable_state",
+      "test_input_list_is_not_mutated",
+      "test_repeated_calls_give_equal_results"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_only_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_element_list_exact_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_three_element_list_matches_spec_example_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_is_treated_as_a_normal_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_as_an_element_is_a_normal_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_exact",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_elements_are_treated_as_opaque_items",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_list_of_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_set_appears_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_full_set_appears_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[empty]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[one]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[two]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[three]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[ints4]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[mixed]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_contains_every_subset_exactly_as_a_set[range8]",
+        "outcome": "failed",
+        "message": "test_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_do_not_share_mutable_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_equal_results",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.79700000000048,
+    "sandbox_error": null,
+    "log_tail": "............................FFFFFFF..................                    [100%]\n=================================== FAILURES ===================================\n______________ test_contains_every_subset_exactly_as_a_set[empty] ______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n_______________ test_contains_every_subset_exactly_as_a_set[one] _______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n_______________ test_contains_every_subset_exactly_as_a_set[two] _______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n______________ test_contains_every_subset_exactly_as_a_set[three] ______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n______________ test_contains_every_subset_exactly_as_a_set[ints4] ______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n______________ test_contains_every_subset_exactly_as_a_set[mixed] ______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n_____________ test_contains_every_subset_exactly_as_a_set[range8] ______________\ntest_generated.py:115: in test_contains_every_subset_exactly_as_a_set\n    assert _as_set_of_tuples(result) == _reference_subsets(arr)\nE   NameError: name '_as_set_of_tuples' is not defined\n=========================== short test summary info ============================\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[empty]\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[one] - ...\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[two] - ...\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[three]\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[ints4]\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[mixed]\nFAILED test_generated.py::test_contains_every_subset_exactly_as_a_set[range8]\n7 failed, 46 passed in 0.29s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_only_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_list",
+        "outcome": "failed",
+        "message": "test_generated.py:27: in test_single_element_list\n    assert powerset(['a']) == [[], ['a']]\nE   AssertionError: assert [['a']] == [[], ['a']]\nE     \nE     At index 0 diff: ['a'] != []\nE     Right contains one more item: ['a']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_element_list_exact_order",
+        "outcome": "failed",
+        "message": "test_generated.py:31: in test_two_element_list_exact_order\n    assert powerset(['a', 'b']) == [[], ['b'], ['a'], ['a', 'b']]\nE   AssertionError: assert [['a', 'b']] == [[], ['b'], ['a'], ['a', 'b']]\nE     \nE     At index 0 diff: ['a', 'b'] != []\nE     Right contains 3 more items, first extra item: ['b']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_three_element_list_matches_spec_example_exactly",
+        "outcome": "failed",
+        "message": "test_generated.py:35: in test_three_element_list_matches_spec_example_exactly\n    assert powerset(['a', 'b', 'c']) == [\nE   AssertionError: assert [['a', 'b', 'c']] == [[], ['c'], [...a', 'c'], ...]\nE     \nE     At index 0 diff: ['a', 'b', 'c'] != []\nE     Right contains 7 more items, first extra item: ['c']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_is_treated_as_a_normal_element",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_zero_is_treated_as_a_normal_element\n    assert powerset([0]) == [[], [0]]\nE   assert [[0]] == [[], [0]]\nE     \nE     At index 0 diff: [0] != []\nE     Right contains one more item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_as_an_element_is_a_normal_element",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_none_as_an_element_is_a_normal_element\n    assert powerset([None, 0]) == [[], [0], [None], [None, 0]]\nE   assert [[None, 0]] == [[], [0], [None], [None, 0]]\nE     \nE     At index 0 diff: [None, 0] != []\nE     Right contains 3 more items, first extra item: [0]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_exact",
+        "outcome": "failed",
+        "message": "test_generated.py:56: in test_mixed_types_exact\n    assert powerset([1, 'a']) == [[], ['a'], [1], [1, 'a']]\nE   AssertionError: assert [[1, 'a']] == [[], ['a'], [1], [1, 'a']]\nE     \nE     At index 0 diff: [1, 'a'] != []\nE     Right contains 3 more items, first extra item: ['a']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_elements_are_treated_as_opaque_items",
+        "outcome": "failed",
+        "message": "test_generated.py:60: in test_tuple_elements_are_treated_as_opaque_items\n    assert powerset([(1, 2), (3,)]) == [[], [(3,)], [(1, 2)], [(1, 2), (3,)]]\nE   assert [[(1, 2), (3,)]] == [[], [(3,)], ...(1, 2), (3,)]]\nE     \nE     At index 0 diff: [(1, 2), (3,)] != []\nE     Right contains 3 more items, first extra item: [(3,)]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_list_of_lists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 1)\nE    +  where 1 = len([[0]])\nE    +    where [[0]] = powerset([0])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 2)\nE    +  where 1 = len([[0, 1]])\nE    +    where [[0, 1]] = powerset([0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 3)\nE    +  where 1 = len([[0, 1, 2]])\nE    +    where [[0, 1, 2]] = powerset([0, 1, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 4)\nE    +  where 1 = len([[0, 1, 2, 3]])\nE    +    where [[0, 1, 2, 3]] = powerset([0, 1, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 5)\nE    +  where 1 = len([[0, 1, 2, 3, 4]])\nE    +    where [[0, 1, 2, 3, 4]] = powerset([0, 1, 2, 3, 4])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 6)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5]])\nE    +    where [[0, 1, 2, 3, 4, 5]] = powerset([0, 1, 2, 3, 4, 5])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 7)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 8)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 9)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_number_of_subsets_is_two_to_the_n[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:77: in test_number_of_subsets_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 10)\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])\nE    +    where [[0, 1, 2, 3, 4, 5, ...]] = powerset([0, 1, 2, 3, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(1, 0)"
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(2, 0)"
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(3, 0)"
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(4, 0)"
+      },
+      {
+        "nodeid": "test_generated.py::test_subset_sizes_match_binomial_coefficients[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(5, 0)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_set_appears_exactly_once",
+        "outcome": "failed",
+        "message": "test_generated.py:91: in test_empty_set_appears_exactly_once\n    assert result.count([]) == 1\nE   AssertionError: assert 0 == 1\nE    +  where 0 = <built-in method count of list object at 0x7ed385d7bd00>([])\nE    +    where <built-in method count of list object at 0x7ed385d7bd00> = [['a', 'b', 'c', 'd']].count"
+      },
+      {
+        "nodeid": "test_generated.py::test_full_set_appears_exactly_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_duplicate_subsets[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_subset_only_contains_input_elements[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_elements_within_each_subset_keep_input_order[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_do_not_share_mutable_state",
+        "outcome": "failed",
+        "message": "test_generated.py:143: in test_subsets_do_not_share_mutable_state\n    first[1].append('mutated')\nE   IndexError: list index out of range"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_equal_results",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.5469999999995707,
+    "sandbox_error": null,
+    "log_tail": "ficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(4, 0)\n_______________ test_subset_sizes_match_binomial_coefficients[5] _______________\ntest_generated.py:86: in test_subset_sizes_match_binomial_coefficients\n    assert count == comb(n, size)\nE   assert 0 == 1\nE    +  where 1 = comb(5, 0)\n_____________________ test_empty_set_appears_exactly_once ______________________\ntest_generated.py:91: in test_empty_set_appears_exactly_once\n    assert result.count([]) == 1\nE   AssertionError: assert 0 == 1\nE    +  where 0 = <built-in method count of list object at 0x7ed385d7bd00>([])\nE    +    where <built-in method count of list object at 0x7ed385d7bd00> = [['a', 'b', 'c', 'd']].count\n___________________ test_subsets_do_not_share_mutable_state ____________________\ntest_generated.py:143: in test_subsets_do_not_share_mutable_state\n    first[1].append('mutated')\nE   IndexError: list index out of range\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_element_list - AssertionError: assert [...\nFAILED test_generated.py::test_two_element_list_exact_order - AssertionError:...\nFAILED test_generated.py::test_three_element_list_matches_spec_example_exactly\nFAILED test_generated.py::test_zero_is_treated_as_a_normal_element - assert [...\nFAILED test_generated.py::test_none_as_an_element_is_a_normal_element - asser...\nFAILED test_generated.py::test_mixed_types_exact - AssertionError: assert [[1...\nFAILED test_generated.py::test_tuple_elements_are_treated_as_opaque_items - a...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[1] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[2] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[3] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[4] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[5] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[6] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[7] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[8] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[9] - assert ...\nFAILED test_generated.py::test_number_of_subsets_is_two_to_the_n[10] - assert...\nFAILED test_generated.py::test_subset_sizes_match_binomial_coefficients[1] - ...\nFAILED test_generated.py::test_subset_sizes_match_binomial_coefficients[2] - ...\nFAILED test_generated.py::test_subset_sizes_match_binomial_coefficients[3] - ...\nFAILED test_generated.py::test_subset_sizes_match_binomial_coefficients[4] - ...\nFAILED test_generated.py::test_subset_sizes_match_binomial_coefficients[5] - ...\nFAILED test_generated.py::test_empty_set_appears_exactly_once - AssertionErro...\nFAILED test_generated.py::test_subsets_do_not_share_mutable_state - IndexErro...\n24 failed, 22 passed, 7 deselected in 0.75s\n"
+  }
+}

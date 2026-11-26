@@ -1,0 +1,424 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_paths`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_paths import shortest_paths`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nMinimum-Weight Paths\nbellman-ford\n\nBellman-Ford algorithm implementation\n\nGiven a directed graph that may contain negative edges (as long as there are no negative-weight cycles), efficiently calculates the minimum path weights from a source node to every other node in the graph.\n\nInput:\n    source: A node id\n    weight_by_edge: A dict containing edge weights keyed by an ordered pair of node ids\n\nPrecondition:\n    The input graph contains no negative-weight cycles\n\nOutput:\n   A dict mapping each node id to the minimum weight of a path from the source node to that node\n\nExample:\n    >>> shortest_paths('A', {\n        ('A', 'B'): 3,\n        ('A', 'C'): 3,\n        ('A', 'F'): 5,\n        ('C', 'B'): -2,\n        ('C', 'D'): 7,\n        ('C', 'E'): 4,\n        ('D', 'E'): -5,\n        ('E', 'F'): -1\n    })\n    {'A': 0, 'C': 3, 'B': 1, 'E': 5, 'D': 10, 'F': 4}\n\n## Source of `shortest_paths.py` (line numbers for reference)\n   1 | \n   2 | def shortest_paths(source, weight_by_edge):\n   3 |     weight_by_node = {\n   4 |         v: float('inf') for u, v in weight_by_edge\n   5 |     }\n   6 |     weight_by_node[source] = 0\n   7 | \n   8 |     for i in range(len(weight_by_node) - 1):\n   9 |         for (u, v), weight in weight_by_edge.items():\n  10 |             weight_by_node[v] = min(\n  11 |                 weight_by_node[u] + weight,\n  12 |                 weight_by_node[v]\n  13 |             )\n  14 | \n  15 |     return weight_by_node\n  16 |\n\n## Static analysis\n- def shortest_paths(source, weight_by_edge) (lines 2-15): 0 branch point(s); 3 loop(s)",
+  "response": {
+    "text": "```python\nimport heapq\nimport random\n\nimport pytest\n\nfrom shortest_paths import shortest_paths\n\nINF = float('inf')\n\n# The specification does not define behavior for invalid input, so these tests\n# only cover valid inputs (no negative-weight cycles, and every node that\n# appears as a source of an edge also appears as a destination or is the source).\n\n\ndef _chain_reversed(n, weight):\n    \"\"\"Chain v0 -> v1 -> ... -> v(n-1), listed in reverse order so that each\n    relaxation pass advances the frontier by exactly one hop. This forces\n    Bellman-Ford to use all V-1 passes to settle the last node.\"\"\"\n    nodes = [f\"v{i}\" for i in range(n)]\n    edges = {}\n    for i in reversed(range(n - 1)):\n        edges[(nodes[i], nodes[i + 1])] = weight\n    return nodes, edges\n\n\ndef _dijkstra(source, base):\n    \"\"\"Reference for non-negative weights, used to validate random graphs.\"\"\"\n    adj = {}\n    nodes = set()\n    for (u, v), w in base.items():\n        adj.setdefault(u, []).append((v, w))\n        nodes.update((u, v))\n    dist = {node: None for node in nodes}\n    dist[source] = 0\n    heap = [(0, source)]\n    while heap:\n        d, u = heapq.heappop(heap)\n        if d != dist[u]:\n            continue\n        for v, w in adj.get(u, []):\n            nd = d + w\n            if dist[v] is None or nd < dist[v]:\n                dist[v] = nd\n                heapq.heappush(heap, (nd, v))\n    return dist\n\n\n# --- Specification example ---------------------------------------------------\n\nSPEC_EDGES = {\n    ('A', 'B'): 3,\n    ('A', 'C'): 3,\n    ('A', 'F'): 5,\n    ('C', 'B'): -2,\n    ('C', 'D'): 7,\n    ('C', 'E'): 4,\n    ('D', 'E'): -5,\n    ('E', 'F'): -1,\n}\n\n\ndef test_spec_example_exact_result():\n    assert shortest_paths('A', SPEC_EDGES) == {\n        'A': 0, 'C': 3, 'B': 1, 'E': 5, 'D': 10, 'F': 4,\n    }\n\n\ndef test_spec_example_keys_are_exactly_the_graph_nodes():\n    result = shortest_paths('A', SPEC_EDGES)\n    assert set(result) == {'A', 'B', 'C', 'D', 'E', 'F'}\n\n\ndef test_spec_example_independent_of_edge_insertion_order():\n    reversed_edges = dict(reversed(list(SPEC_EDGES.items())))\n    assert shortest_paths('A', reversed_edges) == {\n        'A': 0, 'C': 3, 'B': 1, 'E': 5, 'D': 10, 'F': 4,\n    }\n\n\n# --- Small, focused cases ------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"source, edges, expected\",\n    [\n        # empty graph: only the source exists\n        ('A', {}, {'A': 0}),\n        # self-loop with positive weight does not change the source\n        ('A', {('A', 'A'): 5}, {'A': 0}),\n        # single positive edge\n        ('A', {('A', 'B'): 7}, {'A': 0, 'B': 7}),\n        # single negative edge\n        ('A', {('A', 'B'): -7}, {'A': 0, 'B': -7}),\n        # zero-weight edge\n        ('A', {('A', 'B'): 0}, {'A': 0, 'B': 0}),\n        # two-node cycle with positive total weight; source stays 0\n        ('A', {('A', 'B'): 1, ('B', 'A'): 1}, {'A': 0, 'B': 1}),\n        # negative edge beats a direct heavier route\n        ('A', {('A', 'B'): 4, ('A', 'C'): 2, ('C', 'B'): -5},\n         {'A': 0, 'B': -3, 'C': 2}),\n        # diamond with two equal-length routes\n        ('A', {('A', 'B'): 1, ('A', 'C'): 1, ('B', 'D'): 1, ('C', 'D'): 1},\n         {'A': 0, 'B': 1, 'C': 1, 'D': 2}),\n        # zero-weight cycle is allowed (it is not negative)\n        ('A', {('A', 'B'): 0, ('B', 'A'): 0, ('B', 'C'): 5},\n         {'A': 0, 'B': 0, 'C': 5}),\n        # negative path through an intermediate node beats a zero direct edge\n        ('A', {('A', 'B'): -1, ('B', 'C'): -1, ('A', 'C'): 0},\n         {'A': 0, 'B': -1, 'C': -2}),\n        # non-integer weights that are exactly representable in binary\n        ('A', {('A', 'B'): 0.5, ('B', 'C'): 0.25}, {'A': 0, 'B': 0.5, 'C': 0.75}),\n        # large integers\n        ('A', {('A', 'B'): 10**12, ('B', 'C'): 10**12},\n         {'A': 0, 'B': 10**12, 'C': 2 * 10**12}),\n    ],\n)\ndef test_small_graphs(source, edges, expected):\n    assert shortest_paths(source, edges) == expected\n\n\ndef test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle():\n    edges = {('A', 'B'): 2, ('B', 'C'): 2, ('C', 'A'): 2}\n    assert shortest_paths('A', edges) == {'A': 0, 'B': 2, 'C': 4}\n\n\ndef test_source_not_reached_from_start_node_keeps_zero():\n    # Cycle through the source with positive total weight.\n    edges = {('A', 'B'): 1, ('B', 'C'): 1, ('C', 'A'): 1}\n    result = shortest_paths('A', edges)\n    assert result['A'] == 0\n    assert result == {'A': 0, 'B': 1, 'C': 2}\n\n\n# --- Unreachable nodes ---------------------------------------------------------\n\ndef test_unreachable_nodes_are_infinite():\n    # X and Y form a cycle that the source cannot reach.\n    edges = {('A', 'B'): 1, ('X', 'Y'): 2, ('Y', 'X'): 3}\n    result = shortest_paths('A', edges)\n    assert result == {'A': 0, 'B': 1, 'X': INF, 'Y': INF}\n    assert result['X'] == INF\n    assert result['Y'] == INF\n\n\ndef test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite():\n    # B is reachable; the unreachable cycle X<->Y feeds an edge into B.\n    edges = {('A', 'C'): 1, ('X', 'Y'): 1, ('Y', 'X'): 1, ('Y', 'B'): -10}\n    result = shortest_paths('A', edges)\n    assert result['C'] == 1\n    assert result['X'] == INF\n    assert result['Y'] == INF\n    assert result['B'] == INF\n\n\n# --- Boundary: number of relaxation passes -------------------------------------\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 7, 12])\ndef test_reversed_chain_requires_v_minus_one_passes(n):\n    nodes, edges = _chain_reversed(n, weight=1)\n    result = shortest_paths('v0', edges)\n    assert result == {nodes[i]: i for i in range(n)}\n\n\n@pytest.mark.parametrize(\"n\", [3, 6, 9])\ndef test_reversed_negative_chain_requires_v_minus_one_passes(n):\n    nodes, edges = _chain_reversed(n, weight=-2)\n    result = shortest_paths('v0', edges)\n    assert result == {nodes[i]: -2 * i for i in range(n)}\n\n\n# --- Input handling ------------------------------------------------------------\n\ndef test_input_dict_is_not_mutated():\n    edges = dict(SPEC_EDGES)\n    snapshot = dict(edges)\n    shortest_paths('A', edges)\n    assert edges == snapshot\n\n\ndef test_returns_a_dict():\n    assert isinstance(shortest_paths('A', SPEC_EDGES), dict)\n\n\ndef test_integer_weights_produce_integer_results():\n    result = shortest_paths('A', {('A', 'B'): 3, ('B', 'C'): -1})\n    assert type(result['A']) is int\n    assert type(result['B']) is int\n    assert type(result['C']) is int\n\n\ndef test_repeated_calls_are_independent():\n    first = shortest_paths('A', SPEC_EDGES)\n    second = shortest_paths('A', SPEC_EDGES)\n    assert first == second\n    assert first is not second\n\n\n# --- Randomized cross-check against a reference (fixed seeds) -----------------\n\n@pytest.mark.parametrize(\"seed\", [1, 2, 3, 4, 5])\ndef test_random_graphs_with_negative_edges_match_reference(seed):\n    # Weights are built from non-negative base weights plus a potential\n    # difference: w(u, v) = base(u, v) + h(u) - h(v). Every cycle has total\n    # weight equal to its base total (>= 0), so there are no negative cycles.\n    # A path s -> t has weight base_path + h(s) - h(t), so the exact expected\n    # distances follow from a Dijkstra run on the base weights.\n    rng = random.Random(seed)\n    n = 8\n    nodes = [f\"n{i}\" for i in range(n)]\n    h = {v: rng.randint(-20, 20) for v in nodes}\n\n    base = {}\n    # A Hamiltonian cycle guarantees every node is reachable and has in/out edges.\n    for i in range(n):\n        base[(nodes[i], nodes[(i + 1) % n])] = rng.randint(0, 10)\n    for _ in range(15):\n        u, v = rng.sample(nodes, 2)\n        base[(u, v)] = rng.randint(0, 10)\n\n    weights = {(u, v): b + h[u] - h[v] for (u, v), b in base.items()}\n    source = nodes[0]\n\n    dist = _dijkstra(source, base)\n    expected = {t: dist[t] + h[source] - h[t] for t in nodes}\n\n    assert shortest_paths(source, weights) == expected\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1589,
+    "output_tokens": 13075,
+    "cost_usd": 0.006631849999999999,
+    "duration_seconds": 56.375,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_exact_result",
+      "test_spec_example_keys_are_exactly_the_graph_nodes",
+      "test_spec_example_independent_of_edge_insertion_order",
+      "test_small_graphs",
+      "test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle",
+      "test_source_not_reached_from_start_node_keeps_zero",
+      "test_unreachable_nodes_are_infinite",
+      "test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite",
+      "test_reversed_chain_requires_v_minus_one_passes",
+      "test_reversed_negative_chain_requires_v_minus_one_passes",
+      "test_input_dict_is_not_mutated",
+      "test_returns_a_dict",
+      "test_integer_weights_produce_integer_results",
+      "test_repeated_calls_are_independent",
+      "test_random_graphs_with_negative_edges_match_reference"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_keys_are_exactly_the_graph_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_independent_of_edge_insertion_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges8-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges9-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges10-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_source_not_reached_from_start_node_keeps_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_nodes_are_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_a_dict",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_integer_weights_produce_integer_results",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.4219999999995707,
+    "sandbox_error": null,
+    "log_tail": "....................................                                     [100%]\n36 passed in 0.16s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_result",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_spec_example_exact_result\n    assert shortest_paths('A', SPEC_EDGES) == {\nE   AssertionError: assert {'A': 0, 'B':...'D': inf, ...} == {'A': 0, 'B':... 'D': 10, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     {'E': inf} != {'E': 5}\nE     {'D': inf} != {'D': 10}\nE     {'C': inf} != {'C': 3}\nE     {'F': inf} != {'F': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_keys_are_exactly_the_graph_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_independent_of_edge_insertion_order",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_spec_example_independent_of_edge_insertion_order\n    assert shortest_paths('A', reversed_edges) == {\nE   AssertionError: assert {'A': 0, 'B':...'D': inf, ...} == {'A': 0, 'B':... 'D': 10, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     {'E': inf} != {'E': 5}\nE     {'D': inf} != {'D': 10}\nE     {'C': inf} != {'C': 3}\nE     {'F': inf} != {'F': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 7}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 7}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': -7}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -7}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 0}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': -3, 'C': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -3}\nE     {'C': inf} != {'C': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges7-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 1, 'D': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     {'C': inf} != {'C': 1}\nE     {'D': inf} != {'D': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges8-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 0, 'C': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 0}\nE     {'C': inf} != {'C': 5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges9-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': -1, 'C': -2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -1}\nE     {'C': inf} != {'C': -2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges10-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 0.5, 'C': 0.75}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 0.5}\nE     {'C': inf} != {'C': 0.75}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_small_graphs[A-edges11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_small_graphs\n    assert shortest_paths(source, edges) == expected\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B':...2000000000000}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1000000000000}\nE     {'C': inf} != {'C': 2000000000000}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle\n    assert shortest_paths('A', edges) == {'A': 0, 'B': 2, 'C': 4}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 2, 'C': 4}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 2}\nE     {'C': inf} != {'C': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_source_not_reached_from_start_node_keeps_zero",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_source_not_reached_from_start_node_keeps_zero\n    assert result == {'A': 0, 'B': 1, 'C': 2}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 1, 'C': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     {'C': inf} != {'C': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_nodes_are_infinite",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_unreachable_nodes_are_infinite\n    assert result == {'A': 0, 'B': 1, 'X': INF, 'Y': INF}\nE   AssertionError: assert {'A': 0, 'B':...inf, 'Y': inf} == {'A': 0, 'B':...inf, 'Y': inf}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite",
+        "outcome": "failed",
+        "message": "test_generated.py:148: in test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite\n    assert result['C'] == 1\nE   assert inf == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:160: in test_reversed_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1': inf} == {'v0': 0, 'v1': 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v1': inf} != {'v1': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:160: in test_reversed_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...nf, 'v2': inf} == {'v0': 0, 'v1': 1, 'v2': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v2': inf} != {'v2': 2}\nE     {'v1': inf} != {'v1': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:160: in test_reversed_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...nf, 'v3': inf} == {'v0': 0, 'v1...': 2, 'v3': 3}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v3': inf} != {'v3': 3}\nE     {'v2': inf} != {'v2': 2}\nE     {'v1': inf} != {'v1': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:160: in test_reversed_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...v3': inf, ...} == {'v0': 0, 'v1... 'v3': 3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v3': inf} != {'v3': 3}\nE     {'v2': inf} != {'v2': 2}\nE     {'v5': inf} != {'v5': 5}\nE     {'v1': inf} != {'v1': 1}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_chain_requires_v_minus_one_passes[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:160: in test_reversed_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...11': inf, ...} == {'v0': 0, 'v1...v11': 11, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v9': inf} != {'v9': 9}\nE     {'v3': inf} != {'v3': 3}\nE     {'v2': inf} != {'v2': 2}\nE     {'v10': inf} != {'v10': 10}...\nE     \nE     ...Full output truncated (8 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:167: in test_reversed_negative_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: -2 * i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...nf, 'v2': inf} == {'v0': 0, 'v1': -2, 'v2': -4}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v2': inf} != {'v2': -4}\nE     {'v1': inf} != {'v1': -2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:167: in test_reversed_negative_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: -2 * i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...v3': inf, ...} == {'v0': 0, 'v1...'v3': -6, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v3': inf} != {'v3': -6}\nE     {'v2': inf} != {'v2': -4}\nE     {'v5': inf} != {'v5': -10}\nE     {'v1': inf} != {'v1': -2}\nE     {'v4': inf} != {'v4': -8}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:167: in test_reversed_negative_chain_requires_v_minus_one_passes\n    assert result == {nodes[i]: -2 * i for i in range(n)}\nE   AssertionError: assert {'v0': 0, 'v1...v3': inf, ...} == {'v0': 0, 'v1...'v3': -6, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'v3': inf} != {'v3': -6}\nE     {'v2': inf} != {'v2': -4}\nE     {'v8': inf} != {'v8': -16}\nE     {'v5': inf} != {'v5': -10}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_a_dict",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_integer_weights_produce_integer_results",
+        "outcome": "failed",
+        "message": "test_generated.py:186: in test_integer_weights_produce_integer_results\n    assert type(result['B']) is int\nE   AssertionError: assert <class 'float'> is int\nE    +  where <class 'float'> = type(inf)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_random_graphs_with_negative_edges_match_reference\n    assert shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1... 'n3': 2, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': -18}\nE     {'n2': inf} != {'n2': 14}\nE     {'n6': inf} != {'n6': -13}\nE     {'n7': inf} != {'n7': -12}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_random_graphs_with_negative_edges_match_reference\n    assert shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1...'n3': -2, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': 1}\nE     {'n2': inf} != {'n2': 10}\nE     {'n6': inf} != {'n6': 5}\nE     {'n7': inf} != {'n7': -21}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_random_graphs_with_negative_edges_match_reference\n    assert shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1...'n3': 16, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': -13}\nE     {'n2': inf} != {'n2': -19}\nE     {'n6': inf} != {'n6': -7}\nE     {'n7': inf} != {'n7': -7}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_random_graphs_with_negative_edges_match_reference\n    assert shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1... 'n3': 1, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': -4}\nE     {'n2': inf} != {'n2': 12}\nE     {'n6': inf} != {'n6': 19}\nE     {'n7': inf} != {'n7': 28}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_graphs_with_negative_edges_match_reference[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:225: in test_random_graphs_with_negative_edges_match_reference\n    assert shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1...'n3': 11, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': 24}\nE     {'n2': inf} != {'n2': 17}\nE     {'n6': inf} != {'n6': 24}\nE     {'n7': inf} != {'n7': 37}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.375,
+    "sandbox_error": null,
+    "log_tail": " shortest_paths(source, weights) == expected\nE   AssertionError: assert {'n0': 0, 'n1...n3': inf, ...} == {'n0': 0, 'n1...'n3': 11, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'n1': inf} != {'n1': 24}\nE     {'n2': inf} != {'n2': 17}\nE     {'n6': inf} != {'n6': 24}\nE     {'n7': inf} != {'n7': 37}...\nE     \nE     ...Full output truncated (4 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED test_generated.py::test_spec_example_exact_result - AssertionError: as...\nFAILED test_generated.py::test_spec_example_independent_of_edge_insertion_order\nFAILED test_generated.py::test_small_graphs[A-edges2-expected2] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges3-expected3] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges4-expected4] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges5-expected5] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges6-expected6] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges7-expected7] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges8-expected8] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges9-expected9] - AssertionEr...\nFAILED test_generated.py::test_small_graphs[A-edges10-expected10] - Assertion...\nFAILED test_generated.py::test_small_graphs[A-edges11-expected11] - Assertion...\nFAILED test_generated.py::test_source_is_zero_even_when_it_is_only_a_destination_of_positive_cycle\nFAILED test_generated.py::test_source_not_reached_from_start_node_keeps_zero\nFAILED test_generated.py::test_unreachable_nodes_are_infinite - AssertionErro...\nFAILED test_generated.py::test_node_with_only_incoming_edge_from_unreachable_cycle_is_infinite\nFAILED test_generated.py::test_reversed_chain_requires_v_minus_one_passes[2]\nFAILED test_generated.py::test_reversed_chain_requires_v_minus_one_passes[3]\nFAILED test_generated.py::test_reversed_chain_requires_v_minus_one_passes[4]\nFAILED test_generated.py::test_reversed_chain_requires_v_minus_one_passes[7]\nFAILED test_generated.py::test_reversed_chain_requires_v_minus_one_passes[12]\nFAILED test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[3]\nFAILED test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[6]\nFAILED test_generated.py::test_reversed_negative_chain_requires_v_minus_one_passes[9]\nFAILED test_generated.py::test_integer_weights_produce_integer_results - Asse...\nFAILED test_generated.py::test_random_graphs_with_negative_edges_match_reference[1]\nFAILED test_generated.py::test_random_graphs_with_negative_edges_match_reference[2]\nFAILED test_generated.py::test_random_graphs_with_negative_edges_match_reference[3]\nFAILED test_generated.py::test_random_graphs_with_negative_edges_match_reference[4]\nFAILED test_generated.py::test_random_graphs_with_negative_edges_match_reference[5]\n30 failed, 6 passed in 0.78s\n"
+  }
+}

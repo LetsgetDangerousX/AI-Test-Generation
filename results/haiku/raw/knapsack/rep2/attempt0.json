@@ -1,0 +1,396 @@
+{
+  "prompt": "Write a pytest test file for the Python module `knapsack`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from knapsack import knapsack`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nKnapsack\nknapsack\n\nYou have a knapsack that can hold a maximum weight. You are given a selection of items, each with a weight and a value. You may\nchoose to take or leave each item, but you must choose items whose total weight does not exceed the capacity of your knapsack.\n\nInput:\n    capacity: Max weight the knapsack can hold, an int\n    items: The items to choose from, a list of (weight, value) pairs\n\nOutput:\n    The maximum total value of any combination of items that the knapsack can hold\n\nExample:\n    >>> knapsack(100, [(60, 10), (50, 8), (20, 4), (20, 4), (8, 3), (3, 2)])\n    19\n\n## Source of `knapsack.py` (line numbers for reference)\n   1 | \n   2 | def knapsack(capacity, items):\n   3 |     from collections import defaultdict\n   4 |     memo = defaultdict(int)\n   5 | \n   6 |     for i in range(1, len(items) + 1):\n   7 |         weight, value = items[i - 1]\n   8 | \n   9 |         for j in range(1, capacity + 1):\n  10 |             memo[i, j] = memo[i - 1, j]\n  11 | \n  12 |             if weight <= j:\n  13 |                 memo[i, j] = max(\n  14 |                     memo[i, j],\n  15 |                     value + memo[i - 1, j - weight]\n  16 |                 )\n  17 | \n  18 |     return memo[len(items), capacity]\n  19 |\n\n## Static analysis\n- def knapsack(capacity, items) (lines 2-18): 1 branch point(s); 2 loop(s)",
+  "response": {
+    "text": "```python\nimport random\nfrom itertools import permutations\n\nimport pytest\n\nfrom knapsack import knapsack\n\n\ndef brute_force(capacity, items):\n    \"\"\"Reference answer: try every subset of items (only for small inputs).\"\"\"\n    n = len(items)\n    best = 0\n    for mask in range(1 << n):\n        total_w = 0\n        total_v = 0\n        for i in range(n):\n            if mask >> i & 1:\n                total_w += items[i][0]\n                total_v += items[i][1]\n        if total_w <= capacity and total_v > best:\n            best = total_v\n    return best\n\n\n# ---------- Spec example and classic textbook cases ----------\n\ndef test_spec_example():\n    assert knapsack(100, [(60, 10), (50, 8), (20, 4), (20, 4), (8, 3), (3, 2)]) == 19\n\n\ndef test_classic_small_instance():\n    items = [(2, 3), (3, 4), (4, 5), (5, 6)]\n    assert knapsack(5, items) == 7\n\n\ndef test_greedy_by_ratio_is_not_optimal():\n    # Greedy by value/weight ratio would take 10 and 20 for 160;\n    # the optimal 0/1 choice is 20 + 30 for 220.\n    items = [(10, 60), (20, 100), (30, 120)]\n    assert knapsack(50, items) == 220\n\n\ndef test_prefers_two_items_over_one_high_value_item():\n    items = [(10, 10), (6, 6), (6, 6)]\n    assert knapsack(12, items) == 12\n\n\n# ---------- Empty and trivial inputs ----------\n\n@pytest.mark.parametrize(\"capacity\", [0, 1, 10, 1000])\ndef test_no_items_returns_zero(capacity):\n    assert knapsack(capacity, []) == 0\n\n\ndef test_zero_capacity_with_positive_weight_items_returns_zero():\n    assert knapsack(0, [(1, 10), (2, 20), (3, 30)]) == 0\n\n\ndef test_single_item_that_fits():\n    assert knapsack(10, [(4, 7)]) == 7\n\n\ndef test_single_item_too_heavy_is_ignored():\n    assert knapsack(5, [(10, 100)]) == 0\n\n\n# ---------- Boundary values ----------\n\ndef test_exact_fit_single_item():\n    assert knapsack(5, [(5, 7)]) == 7\n\n\ndef test_one_over_capacity_excludes_item():\n    assert knapsack(4, [(5, 7)]) == 0\n\n\ndef test_capacity_equal_to_total_weight_takes_everything():\n    items = [(1, 2), (2, 3), (3, 4)]\n    assert knapsack(6, items) == 9\n\n\ndef test_capacity_one_less_than_total_weight():\n    items = [(1, 2), (2, 3), (3, 4)]\n    # Best subset within weight 5 is {2,3}: value 7\n    assert knapsack(5, items) == 7\n\n\ndef test_capacity_far_exceeding_total_weight_takes_everything():\n    items = [(3, 4), (5, 6), (7, 8)]\n    assert knapsack(1000, items) == 18\n\n\ndef test_capacity_one_with_unit_weights():\n    assert knapsack(1, [(1, 4), (1, 9), (1, 2)]) == 9\n\n\n# ---------- Duplicates and ties ----------\n\ndef test_duplicate_items_are_independent_choices():\n    assert knapsack(10, [(5, 3), (5, 3), (5, 3)]) == 6\n\n\ndef test_identical_items_capacity_fits_only_one():\n    assert knapsack(4, [(5, 3), (5, 3)]) == 0\n\n\ndef test_tie_in_value_returns_same_value():\n    items = [(3, 5), (3, 5)]\n    assert knapsack(3, items) == 5\n\n\n# ---------- Negative values are never worth taking ----------\n\ndef test_only_negative_value_items_returns_zero():\n    assert knapsack(10, [(2, -5), (3, -1)]) == 0\n\n\ndef test_negative_value_item_not_taken_alongside_positive():\n    items = [(2, -5), (3, 4)]\n    assert knapsack(10, items) == 4\n\n\n# ---------- Ordering and input-form invariance ----------\n\n@pytest.mark.parametrize(\"perm\", list(permutations([(2, 3), (3, 4), (4, 5)])))\ndef test_result_independent_of_item_order(perm):\n    assert knapsack(6, list(perm)) == 7\n\n\ndef test_list_pairs_accepted_same_as_tuples():\n    as_tuples = [(10, 60), (20, 100), (30, 120)]\n    as_lists = [[10, 60], [20, 100], [30, 120]]\n    assert knapsack(50, as_lists) == knapsack(50, as_tuples) == 220\n\n\ndef test_input_items_not_mutated():\n    items = [(2, 3), (3, 4), (4, 5)]\n    snapshot = list(items)\n    knapsack(6, items)\n    assert items == snapshot\n\n\ndef test_repeated_calls_are_independent():\n    items = [(10, 60), (20, 100), (30, 120)]\n    first = knapsack(50, items)\n    second = knapsack(50, items)\n    third = knapsack(10, items)\n    assert first == second == 220\n    assert third == 60\n\n\n# ---------- Error conditions ----------\n\ndef test_float_capacity_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(5.5, [(1, 1)])\n\n\ndef test_items_none_raises_type_error():\n    with pytest.raises(TypeError):\n        knapsack(5, None)\n\n\n# ---------- Cross-check against brute force (fixed seed) ----------\n\ndef test_matches_brute_force_on_random_small_instances():\n    rng = random.Random(20240601)\n    for case in range(200):\n        n = rng.randint(0, 8)\n        capacity = rng.randint(0, 25)\n        items = [(rng.randint(1, 15), rng.randint(-5, 50)) for _ in range(n)]\n        expected = brute_force(capacity, items)\n        actual = knapsack(capacity, items)\n        assert actual == expected, f\"case {case}: capacity={capacity}, items={items}\"\n\n\n# ---------- Moderate size (stays fast) ----------\n\ndef test_moderate_size_instance_completes_and_is_correct():\n    # Items are all weight 2 with value 1; capacity 40 fits exactly 20 of them.\n    items = [(2, 1)] * 30\n    assert knapsack(40, items) == 20\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1450,
+    "output_tokens": 5124,
+    "cost_usd": 0.0026547700000000003,
+    "duration_seconds": 23.14100000000053,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_classic_small_instance",
+      "test_greedy_by_ratio_is_not_optimal",
+      "test_prefers_two_items_over_one_high_value_item",
+      "test_no_items_returns_zero",
+      "test_zero_capacity_with_positive_weight_items_returns_zero",
+      "test_single_item_that_fits",
+      "test_single_item_too_heavy_is_ignored",
+      "test_exact_fit_single_item",
+      "test_one_over_capacity_excludes_item",
+      "test_capacity_equal_to_total_weight_takes_everything",
+      "test_capacity_one_less_than_total_weight",
+      "test_capacity_far_exceeding_total_weight_takes_everything",
+      "test_capacity_one_with_unit_weights",
+      "test_duplicate_items_are_independent_choices",
+      "test_identical_items_capacity_fits_only_one",
+      "test_tie_in_value_returns_same_value",
+      "test_only_negative_value_items_returns_zero",
+      "test_negative_value_item_not_taken_alongside_positive",
+      "test_result_independent_of_item_order",
+      "test_list_pairs_accepted_same_as_tuples",
+      "test_input_items_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_float_capacity_raises_type_error",
+      "test_items_none_raises_type_error",
+      "test_matches_brute_force_on_random_small_instances",
+      "test_moderate_size_instance_completes_and_is_correct"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_classic_small_instance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_greedy_by_ratio_is_not_optimal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_prefers_two_items_over_one_high_value_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_with_positive_weight_items_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_that_fits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_too_heavy_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_fit_single_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_over_capacity_excludes_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_equal_to_total_weight_takes_everything",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_less_than_total_weight",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_far_exceeding_total_weight_takes_everything",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_with_unit_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_items_are_independent_choices",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_items_capacity_fits_only_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tie_in_value_returns_same_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_only_negative_value_items_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_value_item_not_taken_alongside_positive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(2, 3), (3, 4), (4, 5)])\nE    +    where [(2, 3), (3, 4), (4, 5)] = list(((2, 3), (3, 4), (4, 5)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(2, 3), (4, 5), (3, 4)])\nE    +    where [(2, 3), (4, 5), (3, 4)] = list(((2, 3), (4, 5), (3, 4)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm2]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(3, 4), (2, 3), (4, 5)])\nE    +    where [(3, 4), (2, 3), (4, 5)] = list(((3, 4), (2, 3), (4, 5)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(3, 4), (4, 5), (2, 3)])\nE    +    where [(3, 4), (4, 5), (2, 3)] = list(((3, 4), (4, 5), (2, 3)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm4]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(4, 5), (2, 3), (3, 4)])\nE    +    where [(4, 5), (2, 3), (3, 4)] = list(((4, 5), (2, 3), (3, 4)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_item_order[perm5]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(4, 5), (3, 4), (2, 3)])\nE    +    where [(4, 5), (3, 4), (2, 3)] = list(((4, 5), (3, 4), (2, 3)))"
+      },
+      {
+        "nodeid": "test_generated.py::test_list_pairs_accepted_same_as_tuples",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_items_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_capacity_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_items_none_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_small_instances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moderate_size_instance_completes_and_is_correct",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 1.6719999999995707,
+    "sandbox_error": null,
+    "log_tail": "......................FFFFFF.......                                      [100%]\n=================================== FAILURES ===================================\n_________________ test_result_independent_of_item_order[perm0] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(2, 3), (3, 4), (4, 5)])\nE    +    where [(2, 3), (3, 4), (4, 5)] = list(((2, 3), (3, 4), (4, 5)))\n_________________ test_result_independent_of_item_order[perm1] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(2, 3), (4, 5), (3, 4)])\nE    +    where [(2, 3), (4, 5), (3, 4)] = list(((2, 3), (4, 5), (3, 4)))\n_________________ test_result_independent_of_item_order[perm2] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(3, 4), (2, 3), (4, 5)])\nE    +    where [(3, 4), (2, 3), (4, 5)] = list(((3, 4), (2, 3), (4, 5)))\n_________________ test_result_independent_of_item_order[perm3] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(3, 4), (4, 5), (2, 3)])\nE    +    where [(3, 4), (4, 5), (2, 3)] = list(((3, 4), (4, 5), (2, 3)))\n_________________ test_result_independent_of_item_order[perm4] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(4, 5), (2, 3), (3, 4)])\nE    +    where [(4, 5), (2, 3), (3, 4)] = list(((4, 5), (2, 3), (3, 4)))\n_________________ test_result_independent_of_item_order[perm5] _________________\ntest_generated.py:127: in test_result_independent_of_item_order\n    assert knapsack(6, list(perm)) == 7\nE   assert 8 == 7\nE    +  where 8 = knapsack(6, [(4, 5), (3, 4), (2, 3)])\nE    +    where [(4, 5), (3, 4), (2, 3)] = list(((4, 5), (3, 4), (2, 3)))\n=========================== short test summary info ============================\nFAILED test_generated.py::test_result_independent_of_item_order[perm0] - asse...\nFAILED test_generated.py::test_result_independent_of_item_order[perm1] - asse...\nFAILED test_generated.py::test_result_independent_of_item_order[perm2] - asse...\nFAILED test_generated.py::test_result_independent_of_item_order[perm3] - asse...\nFAILED test_generated.py::test_result_independent_of_item_order[perm4] - asse...\nFAILED test_generated.py::test_result_independent_of_item_order[perm5] - asse...\n6 failed, 29 passed in 0.18s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_classic_small_instance",
+        "outcome": "failed",
+        "message": "test_generated.py:33: in test_classic_small_instance\n    assert knapsack(5, items) == 7\nE   assert 5 == 7\nE    +  where 5 = knapsack(5, [(2, 3), (3, 4), (4, 5), (5, 6)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_greedy_by_ratio_is_not_optimal",
+        "outcome": "failed",
+        "message": "test_generated.py:40: in test_greedy_by_ratio_is_not_optimal\n    assert knapsack(50, items) == 220\nE   assert 180 == 220\nE    +  where 180 = knapsack(50, [(10, 60), (20, 100), (30, 120)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_prefers_two_items_over_one_high_value_item",
+        "outcome": "failed",
+        "message": "test_generated.py:45: in test_prefers_two_items_over_one_high_value_item\n    assert knapsack(12, items) == 12\nE   assert 10 == 12\nE    +  where 10 = knapsack(12, [(10, 10), (6, 6), (6, 6)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_items_returns_zero[1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_capacity_with_positive_weight_items_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_that_fits",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_item_too_heavy_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_fit_single_item",
+        "outcome": "failed",
+        "message": "test_generated.py:70: in test_exact_fit_single_item\n    assert knapsack(5, [(5, 7)]) == 7\nE   assert 0 == 7\nE    +  where 0 = knapsack(5, [(5, 7)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_one_over_capacity_excludes_item",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_equal_to_total_weight_takes_everything",
+        "outcome": "failed",
+        "message": "test_generated.py:79: in test_capacity_equal_to_total_weight_takes_everything\n    assert knapsack(6, items) == 9\nE   assert 7 == 9\nE    +  where 7 = knapsack(6, [(1, 2), (2, 3), (3, 4)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_less_than_total_weight",
+        "outcome": "failed",
+        "message": "test_generated.py:85: in test_capacity_one_less_than_total_weight\n    assert knapsack(5, items) == 7\nE   assert 6 == 7\nE    +  where 6 = knapsack(5, [(1, 2), (2, 3), (3, 4)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_far_exceeding_total_weight_takes_everything",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_capacity_one_with_unit_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:94: in test_capacity_one_with_unit_weights\n    assert knapsack(1, [(1, 4), (1, 9), (1, 2)]) == 9\nE   assert 0 == 9\nE    +  where 0 = knapsack(1, [(1, 4), (1, 9), (1, 2)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_items_are_independent_choices",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_duplicate_items_are_independent_choices\n    assert knapsack(10, [(5, 3), (5, 3), (5, 3)]) == 6\nE   assert 3 == 6\nE    +  where 3 = knapsack(10, [(5, 3), (5, 3), (5, 3)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_items_capacity_fits_only_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tie_in_value_returns_same_value",
+        "outcome": "failed",
+        "message": "test_generated.py:109: in test_tie_in_value_returns_same_value\n    assert knapsack(3, items) == 5\nE   assert 0 == 5\nE    +  where 0 = knapsack(3, [(3, 5), (3, 5)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_only_negative_value_items_returns_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_value_item_not_taken_alongside_positive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_pairs_accepted_same_as_tuples",
+        "outcome": "failed",
+        "message": "test_generated.py:133: in test_list_pairs_accepted_same_as_tuples\n    assert knapsack(50, as_lists) == knapsack(50, as_tuples) == 220\nE   assert 180 == 220\nE    +  where 180 = knapsack(50, [(10, 60), (20, 100), (30, 120)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_items_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:148: in test_repeated_calls_are_independent\n    assert first == second == 220\nE   assert 180 == 220"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_capacity_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_items_none_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_random_small_instances",
+        "outcome": "failed",
+        "message": "test_generated.py:174: in test_matches_brute_force_on_random_small_instances\n    assert actual == expected, f\"case {case}: capacity={capacity}, items={items}\"\nE   AssertionError: case 9: capacity=21, items=[(13, 45), (10, 19), (14, 21), (8, 47)]\nE   assert 66 == 92"
+      },
+      {
+        "nodeid": "test_generated.py::test_moderate_size_instance_completes_and_is_correct",
+        "outcome": "failed",
+        "message": "test_generated.py:182: in test_moderate_size_instance_completes_and_is_correct\n    assert knapsack(40, items) == 20\nE   assert 19 == 20\nE    +  where 19 = knapsack(40, [(2, 1), (2, 1), (2, 1), (2, 1), (2, 1), (2, 1), ...])"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.030999999999949,
+    "sandbox_error": null,
+    "log_tail": "ed.py:94: in test_capacity_one_with_unit_weights\n    assert knapsack(1, [(1, 4), (1, 9), (1, 2)]) == 9\nE   assert 0 == 9\nE    +  where 0 = knapsack(1, [(1, 4), (1, 9), (1, 2)])\n_________________ test_duplicate_items_are_independent_choices _________________\ntest_generated.py:100: in test_duplicate_items_are_independent_choices\n    assert knapsack(10, [(5, 3), (5, 3), (5, 3)]) == 6\nE   assert 3 == 6\nE    +  where 3 = knapsack(10, [(5, 3), (5, 3), (5, 3)])\n_____________________ test_tie_in_value_returns_same_value _____________________\ntest_generated.py:109: in test_tie_in_value_returns_same_value\n    assert knapsack(3, items) == 5\nE   assert 0 == 5\nE    +  where 0 = knapsack(3, [(3, 5), (3, 5)])\n___________________ test_list_pairs_accepted_same_as_tuples ____________________\ntest_generated.py:133: in test_list_pairs_accepted_same_as_tuples\n    assert knapsack(50, as_lists) == knapsack(50, as_tuples) == 220\nE   assert 180 == 220\nE    +  where 180 = knapsack(50, [(10, 60), (20, 100), (30, 120)])\n_____________________ test_repeated_calls_are_independent ______________________\ntest_generated.py:148: in test_repeated_calls_are_independent\n    assert first == second == 220\nE   assert 180 == 220\n______________ test_matches_brute_force_on_random_small_instances ______________\ntest_generated.py:174: in test_matches_brute_force_on_random_small_instances\n    assert actual == expected, f\"case {case}: capacity={capacity}, items={items}\"\nE   AssertionError: case 9: capacity=21, items=[(13, 45), (10, 19), (14, 21), (8, 47)]\nE   assert 66 == 92\n_____________ test_moderate_size_instance_completes_and_is_correct _____________\ntest_generated.py:182: in test_moderate_size_instance_completes_and_is_correct\n    assert knapsack(40, items) == 20\nE   assert 19 == 20\nE    +  where 19 = knapsack(40, [(2, 1), (2, 1), (2, 1), (2, 1), (2, 1), (2, 1), ...])\n=========================== short test summary info ============================\nFAILED test_generated.py::test_classic_small_instance - assert 5 == 7\nFAILED test_generated.py::test_greedy_by_ratio_is_not_optimal - assert 180 ==...\nFAILED test_generated.py::test_prefers_two_items_over_one_high_value_item - a...\nFAILED test_generated.py::test_exact_fit_single_item - assert 0 == 7\nFAILED test_generated.py::test_capacity_equal_to_total_weight_takes_everything\nFAILED test_generated.py::test_capacity_one_less_than_total_weight - assert 6...\nFAILED test_generated.py::test_capacity_one_with_unit_weights - assert 0 == 9\nFAILED test_generated.py::test_duplicate_items_are_independent_choices - asse...\nFAILED test_generated.py::test_tie_in_value_returns_same_value - assert 0 == 5\nFAILED test_generated.py::test_list_pairs_accepted_same_as_tuples - assert 18...\nFAILED test_generated.py::test_repeated_calls_are_independent - assert 180 ==...\nFAILED test_generated.py::test_matches_brute_force_on_random_small_instances\nFAILED test_generated.py::test_moderate_size_instance_completes_and_is_correct\n13 failed, 16 passed, 6 deselected in 0.22s\n"
+  }
+}

@@ -1,0 +1,543 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_lengths`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_lengths import shortest_path_lengths`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nAll Shortest Paths\nfloyd-warshall\n\nFloyd-Warshall algorithm implementation.\n\nCalculates the length of the shortest path connecting every ordered pair of nodes in a directed graph.\n\n\n\nInput:\n    n: The number of nodes in the graph. The nodes are assumed to have ids 0..n-1\n    length_by_edge: A dict containing edge length keyed by an ordered pair of node ids\n\nPrecondition:\n    There are no negative-length cycles in the input graph\n\nOutput:\n    A dict containing shortest path length keyed by an ordered pair of node ids\n\n## Source of `shortest_path_lengths.py` (line numbers for reference)\n   1 | \n   2 | from collections import defaultdict\n   3 | \n   4 | def shortest_path_lengths(n, length_by_edge):\n   5 |     length_by_path = defaultdict(lambda: float('inf'))\n   6 |     length_by_path.update({(i, i): 0 for i in range(n)})\n   7 |     length_by_path.update(length_by_edge)\n   8 | \n   9 |     for k in range(n):\n  10 |         for i in range(n):\n  11 |             for j in range(n):\n  12 |                 length_by_path[i, j] = min(\n  13 |                     length_by_path[i, j],\n  14 |                     length_by_path[i, k] + length_by_path[k, j]\n  15 |                 )\n  16 | \n  17 |     return length_by_path\n  18 |\n\n## Static analysis\n- def shortest_path_lengths(n, length_by_edge) (lines 4-17): 0 branch point(s); 4 loop(s)",
+  "response": {
+    "text": "```python\nimport random\n\nimport pytest\n\nfrom shortest_path_lengths import shortest_path_lengths\n\nINF = float(\"inf\")\n\n\ndef bellman_ford_all_pairs(n, edges):\n    \"\"\"Independent reference: Bellman-Ford from every source. Assumes no negative cycles.\"\"\"\n    result = {}\n    for s in range(n):\n        dist = [INF] * n\n        dist[s] = 0\n        for _ in range(max(n - 1, 0)):\n            changed = False\n            for (u, v), w in edges.items():\n                if dist[u] + w < dist[v]:\n                    dist[v] = dist[u] + w\n                    changed = True\n            if not changed:\n                break\n        for t in range(n):\n            result[(s, t)] = dist[t]\n    return result\n\n\ndef assert_matches_reference(n, edges):\n    result = shortest_path_lengths(n, dict(edges))\n    expected = bellman_ford_all_pairs(n, edges)\n    for i in range(n):\n        for j in range(n):\n            assert result[(i, j)] == expected[(i, j)], (i, j)\n\n\n# ---------- basic output shape ----------\n\ndef test_returns_dict_instance():\n    result = shortest_path_lengths(2, {(0, 1): 1})\n    assert isinstance(result, dict)\n\n\ndef test_zero_nodes_returns_empty_result():\n    result = shortest_path_lengths(0, {})\n    assert len(result) == 0\n\n\ndef test_one_node_no_edges_is_zero_on_diagonal():\n    result = shortest_path_lengths(1, {})\n    assert result[(0, 0)] == 0\n\n\ndef test_one_node_result_equals_exactly_diagonal():\n    assert shortest_path_lengths(1, {}) == {(0, 0): 0}\n\n\n# ---------- no edges ----------\n\n@pytest.mark.parametrize(\"n\", [2, 3, 5])\ndef test_no_edges_diagonal_zero_off_diagonal_inf(n):\n    result = shortest_path_lengths(n, {})\n    for i in range(n):\n        for j in range(n):\n            expected = 0 if i == j else INF\n            assert result[(i, j)] == expected, (i, j)\n\n\n# ---------- single and directed edges ----------\n\ndef test_single_edge_value_recorded():\n    result = shortest_path_lengths(2, {(0, 1): 7})\n    assert result[(0, 1)] == 7\n\n\ndef test_single_edge_reverse_direction_is_unreachable():\n    result = shortest_path_lengths(2, {(0, 1): 7})\n    assert result[(1, 0)] == INF\n\n\ndef test_single_edge_diagonal_stays_zero():\n    result = shortest_path_lengths(2, {(0, 1): 7})\n    assert result[(0, 0)] == 0\n    assert result[(1, 1)] == 0\n\n\ndef test_edges_are_directed_not_symmetric():\n    result = shortest_path_lengths(2, {(0, 1): 2, (1, 0): 9})\n    assert result[(0, 1)] == 2\n    assert result[(1, 0)] == 9\n\n\ndef test_zero_length_edge_gives_zero_distance():\n    result = shortest_path_lengths(2, {(0, 1): 0})\n    assert result[(0, 1)] == 0\n\n\ndef test_zero_weight_cycle_gives_zero_both_ways():\n    result = shortest_path_lengths(2, {(0, 1): 0, (1, 0): 0})\n    assert result[(0, 1)] == 0\n    assert result[(1, 0)] == 0\n\n\n# ---------- path composition ----------\n\ndef test_two_hop_path_sums_weights():\n    result = shortest_path_lengths(3, {(0, 1): 3, (1, 2): 4})\n    assert result[(0, 2)] == 7\n\n\ndef test_cheaper_multi_hop_beats_direct_edge():\n    edges = {(0, 2): 10, (0, 1): 1, (1, 2): 1}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 2)] == 2\n\n\ndef test_direct_edge_beats_longer_path():\n    edges = {(0, 2): 1, (0, 1): 5, (1, 2): 5}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 2)] == 1\n\n\ndef test_path_through_highest_index_intermediate():\n    # Only path 0 -> 2 -> 1 is shorter than the direct edge.\n    edges = {(0, 2): 1, (2, 1): 1, (0, 1): 10}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 1)] == 2\n\n\ndef test_path_through_lowest_index_intermediate():\n    # Only path 1 -> 0 -> 2 is shorter than the direct edge.\n    edges = {(1, 0): 1, (0, 2): 1, (1, 2): 10}\n    result = shortest_path_lengths(3, edges)\n    assert result[(1, 2)] == 2\n\n\ndef test_long_chain_distance_is_hop_count_with_unit_weights():\n    n = 6\n    edges = {(i, i + 1): 1 for i in range(n - 1)}\n    result = shortest_path_lengths(n, edges)\n    assert result[(0, n - 1)] == n - 1\n    assert result[(n - 1, 0)] == INF\n\n\ndef test_long_chain_all_forward_pairs():\n    n = 5\n    edges = {(i, i + 1): 2 for i in range(n - 1)}\n    result = shortest_path_lengths(n, edges)\n    for i in range(n):\n        for j in range(n):\n            if i <= j:\n                assert result[(i, j)] == 2 * (j - i), (i, j)\n            else:\n                assert result[(i, j)] == INF, (i, j)\n\n\n# ---------- negative edges (no negative cycles) ----------\n\ndef test_negative_edge_on_path_is_used():\n    edges = {(0, 1): 4, (1, 2): -2, (0, 2): 5}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 2)] == 2\n\n\ndef test_negative_edge_alone_recorded_exactly():\n    result = shortest_path_lengths(2, {(0, 1): -3})\n    assert result[(0, 1)] == -3\n\n\ndef test_negative_edge_without_cycle_keeps_diagonal_zero():\n    # Cycle 0->1->0 has total length 1 (non-negative), so diagonal stays 0.\n    edges = {(0, 1): -1, (1, 0): 2}\n    result = shortest_path_lengths(2, edges)\n    assert result[(0, 0)] == 0\n    assert result[(1, 1)] == 0\n    assert result[(0, 1)] == -1\n    assert result[(1, 0)] == 2\n\n\ndef test_all_negative_dag_path():\n    edges = {(0, 1): -1, (1, 2): -1, (2, 3): -1}\n    result = shortest_path_lengths(4, edges)\n    assert result[(0, 3)] == -3\n    assert result[(1, 3)] == -2\n\n\n# ---------- disconnected graphs ----------\n\ndef test_disconnected_components_are_unreachable():\n    edges = {(0, 1): 1, (2, 3): 1}\n    result = shortest_path_lengths(4, edges)\n    assert result[(0, 1)] == 1\n    assert result[(2, 3)] == 1\n    assert result[(0, 3)] == INF\n    assert result[(3, 0)] == INF\n    assert result[(1, 2)] == INF\n\n\ndef test_isolated_node_unreachable_from_and_to_others():\n    edges = {(0, 1): 2}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 2)] == INF\n    assert result[(2, 0)] == INF\n    assert result[(2, 2)] == 0\n\n\n# ---------- cycles ----------\n\ndef test_positive_cycle_does_not_change_diagonal():\n    edges = {(0, 1): 1, (1, 2): 1, (2, 0): 1}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 0)] == 0\n    assert result[(1, 1)] == 0\n    assert result[(2, 2)] == 0\n\n\ndef test_positive_cycle_distances_go_around_cycle():\n    edges = {(0, 1): 1, (1, 2): 1, (2, 0): 1}\n    result = shortest_path_lengths(3, edges)\n    assert result[(0, 2)] == 2\n    assert result[(1, 0)] == 2\n    assert result[(2, 1)] == 2\n\n\n# ---------- numeric types ----------\n\ndef test_float_weights_sum_exactly():\n    result = shortest_path_lengths(3, {(0, 1): 0.5, (1, 2): 0.25})\n    assert result[(0, 2)] == 0.75\n\n\ndef test_large_integer_weights():\n    big = 10 ** 12\n    result = shortest_path_lengths(3, {(0, 1): big, (1, 2): big})\n    assert result[(0, 2)] == 2 * big\n\n\n# ---------- input handling ----------\n\ndef test_input_dict_not_mutated():\n    edges = {(0, 1): 3, (1, 2): -1, (2, 0): 4}\n    snapshot = dict(edges)\n    shortest_path_lengths(3, edges)\n    assert edges == snapshot\n\n\ndef test_repeated_calls_are_independent():\n    edges = {(0, 1): 3, (1, 2): 4}\n    first = shortest_path_lengths(3, dict(edges))\n    second = shortest_path_lengths(3, dict(edges))\n    assert first[(0, 2)] == second[(0, 2)] == 7\n\n\n# ---------- scale ----------\n\ndef test_moderate_chain_runs_quickly_and_correctly():\n    n = 40\n    edges = {(i, i + 1): 1 for i in range(n - 1)}\n    result = shortest_path_lengths(n, edges)\n    assert result[(0, n - 1)] == n - 1\n\n\n# ---------- randomized agreement with reference (fixed seeds) ----------\n\n@pytest.mark.parametrize(\"seed\", [0, 1, 2, 3, 4])\ndef test_random_nonnegative_graphs_match_reference(seed):\n    rng = random.Random(seed)\n    n = 8\n    edges = {}\n    for i in range(n):\n        for j in range(n):\n            if i != j and rng.random() < 0.4:\n                edges[(i, j)] = rng.randint(0, 20)\n    assert_matches_reference(n, edges)\n\n\n@pytest.mark.parametrize(\"seed\", [10, 11, 12, 13, 14])\ndef test_random_dags_with_negative_edges_match_reference(seed):\n    rng = random.Random(seed)\n    n = 7\n    edges = {}\n    for i in range(n):\n        for j in range(i + 1, n):\n            if rng.random() < 0.5:\n                edges[(i, j)] = rng.randint(-5, 20)\n    assert_matches_reference(n, edges)\n\n\n@pytest.mark.parametrize(\"seed\", [20, 21, 22])\ndef test_random_sparse_graphs_with_zero_weights_match_reference(seed):\n    rng = random.Random(seed)\n    n = 6\n    edges = {}\n    for i in range(n):\n        for j in range(n):\n            if i != j and rng.random() < 0.3:\n                edges[(i, j)] = rng.randint(0, 3)\n    assert_matches_reference(n, edges)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1461,
+    "output_tokens": 7416,
+    "cost_usd": 0.00380126,
+    "duration_seconds": 30.671000000000276,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_returns_dict_instance",
+      "test_zero_nodes_returns_empty_result",
+      "test_one_node_no_edges_is_zero_on_diagonal",
+      "test_one_node_result_equals_exactly_diagonal",
+      "test_no_edges_diagonal_zero_off_diagonal_inf",
+      "test_single_edge_value_recorded",
+      "test_single_edge_reverse_direction_is_unreachable",
+      "test_single_edge_diagonal_stays_zero",
+      "test_edges_are_directed_not_symmetric",
+      "test_zero_length_edge_gives_zero_distance",
+      "test_zero_weight_cycle_gives_zero_both_ways",
+      "test_two_hop_path_sums_weights",
+      "test_cheaper_multi_hop_beats_direct_edge",
+      "test_direct_edge_beats_longer_path",
+      "test_path_through_highest_index_intermediate",
+      "test_path_through_lowest_index_intermediate",
+      "test_long_chain_distance_is_hop_count_with_unit_weights",
+      "test_long_chain_all_forward_pairs",
+      "test_negative_edge_on_path_is_used",
+      "test_negative_edge_alone_recorded_exactly",
+      "test_negative_edge_without_cycle_keeps_diagonal_zero",
+      "test_all_negative_dag_path",
+      "test_disconnected_components_are_unreachable",
+      "test_isolated_node_unreachable_from_and_to_others",
+      "test_positive_cycle_does_not_change_diagonal",
+      "test_positive_cycle_distances_go_around_cycle",
+      "test_float_weights_sum_exactly",
+      "test_large_integer_weights",
+      "test_input_dict_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_moderate_chain_runs_quickly_and_correctly",
+      "test_random_nonnegative_graphs_match_reference",
+      "test_random_dags_with_negative_edges_match_reference",
+      "test_random_sparse_graphs_with_zero_weights_match_reference"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_returns_dict_instance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_returns_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_node_no_edges_is_zero_on_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_node_result_equals_exactly_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_value_recorded",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_reverse_direction_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_diagonal_stays_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_not_symmetric",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_length_edge_gives_zero_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_cycle_gives_zero_both_ways",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_hop_path_sums_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cheaper_multi_hop_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_beats_longer_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_through_highest_index_intermediate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_through_lowest_index_intermediate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_distance_is_hop_count_with_unit_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_all_forward_pairs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_on_path_is_used",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_alone_recorded_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_without_cycle_keeps_diagonal_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_dag_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_are_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_node_unreachable_from_and_to_others",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle_does_not_change_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle_distances_go_around_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_sum_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_integer_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moderate_chain_runs_quickly_and_correctly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[22]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 9.483999999999469,
+    "sandbox_error": null,
+    "log_tail": "..............................................                           [100%]\n46 passed in 1.29s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_returns_dict_instance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_returns_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_node_no_edges_is_zero_on_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_node_result_equals_exactly_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_diagonal_zero_off_diagonal_inf[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_value_recorded",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_reverse_direction_is_unreachable",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_single_edge_reverse_direction_is_unreachable\n    assert result[(1, 0)] == INF\nE   assert 7 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_diagonal_stays_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed_not_symmetric",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_edges_are_directed_not_symmetric\n    assert result[(1, 0)] == 9\nE   assert 2 == 9"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_length_edge_gives_zero_distance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_cycle_gives_zero_both_ways",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_hop_path_sums_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_two_hop_path_sums_weights\n    assert result[(0, 2)] == 7\nE   assert inf == 7"
+      },
+      {
+        "nodeid": "test_generated.py::test_cheaper_multi_hop_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_cheaper_multi_hop_beats_direct_edge\n    assert result[(0, 2)] == 2\nE   assert 10 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_beats_longer_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_through_highest_index_intermediate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_path_through_lowest_index_intermediate",
+        "outcome": "failed",
+        "message": "test_generated.py:134: in test_path_through_lowest_index_intermediate\n    assert result[(1, 2)] == 2\nE   assert 10 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_distance_is_hop_count_with_unit_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:141: in test_long_chain_distance_is_hop_count_with_unit_weights\n    assert result[(0, n - 1)] == n - 1\nE   assert inf == (6 - 1)"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_all_forward_pairs",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_long_chain_all_forward_pairs\n    assert result[(i, j)] == 2 * (j - i), (i, j)\nE   AssertionError: (0, 2)\nE   assert inf == (2 * (2 - 0))"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_on_path_is_used",
+        "outcome": "failed",
+        "message": "test_generated.py:162: in test_negative_edge_on_path_is_used\n    assert result[(0, 2)] == 2\nE   assert 5 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_alone_recorded_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_without_cycle_keeps_diagonal_zero",
+        "outcome": "failed",
+        "message": "test_generated.py:174: in test_negative_edge_without_cycle_keeps_diagonal_zero\n    assert result[(0, 0)] == 0\nE   assert -2 == 0"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_dag_path",
+        "outcome": "failed",
+        "message": "test_generated.py:183: in test_all_negative_dag_path\n    assert result[(0, 3)] == -3\nE   assert inf == -3"
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_are_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_node_unreachable_from_and_to_others",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle_does_not_change_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle_distances_go_around_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:220: in test_positive_cycle_distances_go_around_cycle\n    assert result[(0, 2)] == 2\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_sum_exactly",
+        "outcome": "failed",
+        "message": "test_generated.py:229: in test_float_weights_sum_exactly\n    assert result[(0, 2)] == 0.75\nE   assert inf == 0.75"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_integer_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_large_integer_weights\n    assert result[(0, 2)] == 2 * big\nE   assert inf == (2 * 1000000000000)"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_dict_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:251: in test_repeated_calls_are_independent\n    assert first[(0, 2)] == second[(0, 2)] == 7\nE   assert inf == 7"
+      },
+      {
+        "nodeid": "test_generated.py::test_moderate_chain_runs_quickly_and_correctly",
+        "outcome": "failed",
+        "message": "test_generated.py:260: in test_moderate_chain_runs_quickly_and_correctly\n    assert result[(0, n - 1)] == n - 1\nE   assert inf == (40 - 1)"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_random_nonnegative_graphs_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 1)\nE   assert 15 == 62"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_random_nonnegative_graphs_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 3)\nE   assert 18 == 7"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_random_nonnegative_graphs_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 1)\nE   assert 1 == 7"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_random_nonnegative_graphs_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 3)\nE   assert 34 == 31"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_nonnegative_graphs_match_reference[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_random_nonnegative_graphs_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 2)\nE   assert 11 == 16"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:286: in test_random_dags_with_negative_edges_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 1)\nE   assert 6 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:286: in test_random_dags_with_negative_edges_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 2)\nE   assert 20 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:286: in test_random_dags_with_negative_edges_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 2)\nE   assert 12 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:286: in test_random_dags_with_negative_edges_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 4)\nE   assert inf == 13"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_with_negative_edges_match_reference[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:286: in test_random_dags_with_negative_edges_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 1)\nE   assert 12 == 17"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:298: in test_random_sparse_graphs_with_zero_weights_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 2)\nE   assert 2 == 4"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[21]",
+        "outcome": "failed",
+        "message": "test_generated.py:298: in test_random_sparse_graphs_with_zero_weights_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 5)\nE   assert 3 == 4"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[22]",
+        "outcome": "failed",
+        "message": "test_generated.py:298: in test_random_sparse_graphs_with_zero_weights_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 3)\nE   assert 3 == inf"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 6.484000000000378,
+    "sandbox_error": null,
+    "log_tail": "_______\ntest_generated.py:298: in test_random_sparse_graphs_with_zero_weights_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 5)\nE   assert 3 == 4\n_______ test_random_sparse_graphs_with_zero_weights_match_reference[22] ________\ntest_generated.py:298: in test_random_sparse_graphs_with_zero_weights_match_reference\n    assert_matches_reference(n, edges)\ntest_generated.py:34: in assert_matches_reference\n    assert result[(i, j)] == expected[(i, j)], (i, j)\nE   AssertionError: (0, 3)\nE   assert 3 == inf\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_edge_reverse_direction_is_unreachable\nFAILED test_generated.py::test_edges_are_directed_not_symmetric - assert 2 == 9\nFAILED test_generated.py::test_two_hop_path_sums_weights - assert inf == 7\nFAILED test_generated.py::test_cheaper_multi_hop_beats_direct_edge - assert 1...\nFAILED test_generated.py::test_path_through_lowest_index_intermediate - asser...\nFAILED test_generated.py::test_long_chain_distance_is_hop_count_with_unit_weights\nFAILED test_generated.py::test_long_chain_all_forward_pairs - AssertionError:...\nFAILED test_generated.py::test_negative_edge_on_path_is_used - assert 5 == 2\nFAILED test_generated.py::test_negative_edge_without_cycle_keeps_diagonal_zero\nFAILED test_generated.py::test_all_negative_dag_path - assert inf == -3\nFAILED test_generated.py::test_positive_cycle_distances_go_around_cycle - ass...\nFAILED test_generated.py::test_float_weights_sum_exactly - assert inf == 0.75\nFAILED test_generated.py::test_large_integer_weights - assert inf == (2 * 100...\nFAILED test_generated.py::test_repeated_calls_are_independent - assert inf == 7\nFAILED test_generated.py::test_moderate_chain_runs_quickly_and_correctly - as...\nFAILED test_generated.py::test_random_nonnegative_graphs_match_reference[0]\nFAILED test_generated.py::test_random_nonnegative_graphs_match_reference[1]\nFAILED test_generated.py::test_random_nonnegative_graphs_match_reference[2]\nFAILED test_generated.py::test_random_nonnegative_graphs_match_reference[3]\nFAILED test_generated.py::test_random_nonnegative_graphs_match_reference[4]\nFAILED test_generated.py::test_random_dags_with_negative_edges_match_reference[10]\nFAILED test_generated.py::test_random_dags_with_negative_edges_match_reference[11]\nFAILED test_generated.py::test_random_dags_with_negative_edges_match_reference[12]\nFAILED test_generated.py::test_random_dags_with_negative_edges_match_reference[13]\nFAILED test_generated.py::test_random_dags_with_negative_edges_match_reference[14]\nFAILED test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[20]\nFAILED test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[21]\nFAILED test_generated.py::test_random_sparse_graphs_with_zero_weights_match_reference[22]\n28 failed, 18 passed in 2.15s\n"
+  }
+}
