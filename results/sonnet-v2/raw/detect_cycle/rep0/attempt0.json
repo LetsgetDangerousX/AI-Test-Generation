@@ -1,0 +1,936 @@
+{
+  "prompt": "Write a pytest test file for the Python module `detect_cycle`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from detect_cycle import detect_cycle`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nLinked List Cycle Detection\ntortoise-hare\n\nImplements the tortoise-and-hare method of cycle detection.\n\nInput:\n    node: The head node of a linked list\n\nOutput:\n    Whether the linked list is cyclic\n\n## Source of `detect_cycle.py` (line numbers for reference)\n   1 | def detect_cycle(node):\n   2 |     hare = tortoise = node\n   3 | \n   4 |     while True:\n   5 |         if hare is None or hare.successor is None:\n   6 |             return False\n   7 | \n   8 |         tortoise = tortoise.successor\n   9 |         hare = hare.successor.successor\n  10 | \n  11 |         if hare is tortoise:\n  12 |             return True\n  13 | \n  14 |\n\n## Static analysis\n- def detect_cycle(node) (lines 1-12): 3 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom node import Node\nfrom detect_cycle import detect_cycle\n\n\nclass Budget:\n    \"\"\"Limits successor reads so that a non-terminating version fails fast.\"\"\"\n\n    def __init__(self, limit):\n        self.remaining = limit\n\n    def spend(self):\n        self.remaining -= 1\n        if self.remaining < 0:\n            raise AssertionError(\"too many successor reads: likely infinite loop\")\n\n\nclass GuardedNode(Node):\n    def __init__(self, value, budget):\n        self._budget = budget\n        self._next = None\n        super().__init__(value)\n\n    @property\n    def successor(self):\n        self._budget.spend()\n        return self._next\n\n    @successor.setter\n    def successor(self, node):\n        self._next = node\n\n\nclass AlwaysEqualNode(GuardedNode):\n    def __eq__(self, other):\n        return True\n\n    __hash__ = object.__hash__\n\n\nclass FalsyNode(GuardedNode):\n    def __bool__(self):\n        return False\n\n\ndef build(length, cycle_to=None, cls=GuardedNode, value=None):\n    budget = Budget(10 * length + 20)\n    nodes = [cls(i if value is None else value, budget) for i in range(length)]\n    for current, following in zip(nodes, nodes[1:]):\n        current.successor = following\n    if cycle_to is not None:\n        nodes[-1].successor = nodes[cycle_to]\n    return nodes\n\n\ndef test_none_head_is_not_cyclic():\n    assert detect_cycle(None) is False\n\n\ndef test_single_plain_node_is_not_cyclic():\n    assert detect_cycle(Node(1)) is False\n\n\ndef test_plain_self_loop_is_cyclic():\n    node = Node(1)\n    node.successor = node\n    assert detect_cycle(node) is True\n\n\n@pytest.mark.parametrize(\"length\", [1, 2, 3, 4, 5, 6, 7, 10, 11, 100, 101])\ndef test_acyclic_lists(length):\n    nodes = build(length)\n    assert detect_cycle(nodes[0]) is False\n\n\n@pytest.mark.parametrize(\n    \"length, cycle_to\",\n    [(length, start) for length in range(1, 9) for start in range(length)],\n)\ndef test_every_small_cycle_shape(length, cycle_to):\n    nodes = build(length, cycle_to)\n    assert detect_cycle(nodes[0]) is True\n\n\n@pytest.mark.parametrize(\n    \"length, cycle_to\",\n    [\n        (100, 0),\n        (100, 50),\n        (100, 98),\n        (100, 99),\n        (101, 1),\n        (5000, 0),\n        (5000, 2500),\n        (5000, 4999),\n    ],\n)\ndef test_large_cyclic_lists(length, cycle_to):\n    nodes = build(length, cycle_to)\n    assert detect_cycle(nodes[0]) is True\n\n\ndef test_large_acyclic_list():\n    nodes = build(5000)\n    assert detect_cycle(nodes[0]) is False\n\n\ndef test_start_in_middle_of_acyclic_list():\n    nodes = build(8)\n    assert detect_cycle(nodes[3]) is False\n\n\ndef test_start_inside_cycle():\n    nodes = build(8, cycle_to=3)\n    assert detect_cycle(nodes[6]) is True\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 4, 7])\ndef test_repeated_values_do_not_imply_cycle(length):\n    nodes = build(length, value=\"same\")\n    assert detect_cycle(nodes[0]) is False\n\n\n@pytest.mark.parametrize(\"length\", [2, 3, 4, 5, 8])\ndef test_equal_but_distinct_nodes_are_not_a_cycle(length):\n    nodes = build(length, cls=AlwaysEqualNode)\n    assert detect_cycle(nodes[0]) is False\n\n\n@pytest.mark.parametrize(\"length, cycle_to\", [(1, 0), (4, 0), (5, 2)])\ndef test_cycle_with_custom_equality(length, cycle_to):\n    nodes = build(length, cycle_to, cls=AlwaysEqualNode)\n    assert detect_cycle(nodes[0]) is True\n\n\n@pytest.mark.parametrize(\"length, cycle_to\", [(1, 0), (4, 0), (5, 2)])\ndef test_falsy_nodes_with_cycle(length, cycle_to):\n    nodes = build(length, cycle_to, cls=FalsyNode)\n    assert detect_cycle(nodes[0]) is True\n\n\n@pytest.mark.parametrize(\"length\", [1, 2, 5])\ndef test_falsy_nodes_without_cycle(length):\n    nodes = build(length, cls=FalsyNode)\n    assert detect_cycle(nodes[0]) is False\n\n\n@pytest.mark.parametrize(\"cycle_to\", [None, 0, 2])\ndef test_list_is_not_modified(cycle_to):\n    nodes = build(6, cycle_to)\n    before = [(node._next, node.value) for node in nodes]\n    detect_cycle(nodes[0])\n    after = [(node._next, node.value) for node in nodes]\n    assert all(\n        old_next is new_next and old_value == new_value\n        for (old_next, old_value), (new_next, new_value) in zip(before, after)\n    )\n\n\n@pytest.mark.parametrize(\"cycle_to, expected\", [(None, False), (1, True)])\ndef test_repeated_calls_give_same_result(cycle_to, expected):\n    nodes = build(5, cycle_to)\n    first = detect_cycle(nodes[0])\n    nodes[0]._budget.remaining = 100\n    second = detect_cycle(nodes[0])\n    assert (first, second) == (expected, expected)\n\n\n@pytest.mark.parametrize(\"invalid\", [5, \"abc\", object()])\ndef test_object_without_successor_raises(invalid):\n    with pytest.raises(AttributeError):\n        detect_cycle(invalid)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1413,
+    "output_tokens": 2631,
+    "cost_usd": 0.031958,
+    "duration_seconds": 19.531000000002678,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_none_head_is_not_cyclic",
+      "test_single_plain_node_is_not_cyclic",
+      "test_plain_self_loop_is_cyclic",
+      "test_acyclic_lists",
+      "test_every_small_cycle_shape",
+      "test_large_cyclic_lists",
+      "test_large_acyclic_list",
+      "test_start_in_middle_of_acyclic_list",
+      "test_start_inside_cycle",
+      "test_repeated_values_do_not_imply_cycle",
+      "test_equal_but_distinct_nodes_are_not_a_cycle",
+      "test_cycle_with_custom_equality",
+      "test_falsy_nodes_with_cycle",
+      "test_falsy_nodes_without_cycle",
+      "test_list_is_not_modified",
+      "test_repeated_calls_give_same_result",
+      "test_object_without_successor_raises"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_none_head_is_not_cyclic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_plain_node_is_not_cyclic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_plain_self_loop_is_cyclic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[101]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-98]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[101-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-2500]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-4999]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_acyclic_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_in_middle_of_acyclic_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_inside_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result[None-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result[1-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[invalid2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 4.421999999991385,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 82%]\n...............                                                          [100%]\n87 passed in 0.72s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_none_head_is_not_cyclic",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_none_head_is_not_cyclic\n    assert detect_cycle(None) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_plain_node_is_not_cyclic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_plain_self_loop_is_cyclic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_acyclic_lists\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_acyclic_lists\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_acyclic_lists\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_acyclic_lists\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[100]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_acyclic_lists\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_acyclic_lists[101]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[6-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[7-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_small_cycle_shape[8-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-98]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[100-99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[101-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-2500]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cyclic_lists[5000-4999]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_acyclic_list",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_large_acyclic_list\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_start_in_middle_of_acyclic_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_inside_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_repeated_values_do_not_imply_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_repeated_values_do_not_imply_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_values_do_not_imply_cycle[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_custom_equality[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[4-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_with_cycle[5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_falsy_nodes_without_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_nodes_without_cycle[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[None]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_list_is_not_modified\n    detect_cycle(nodes[0])\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'"
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_is_not_modified[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result[None-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result[1-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_without_successor_raises[invalid2]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.4060000000026776,
+    "sandbox_error": null,
+    "log_tail": "ct_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n_______________ test_equal_but_distinct_nodes_are_not_a_cycle[2] _______________\ntest_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n_______________ test_equal_but_distinct_nodes_are_not_a_cycle[4] _______________\ntest_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n_______________ test_equal_but_distinct_nodes_are_not_a_cycle[8] _______________\ntest_generated.py:128: in test_equal_but_distinct_nodes_are_not_a_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n______________________ test_falsy_nodes_without_cycle[2] _______________________\ntest_generated.py:146: in test_falsy_nodes_without_cycle\n    assert detect_cycle(nodes[0]) is False\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n_______________________ test_list_is_not_modified[None] ________________________\ntest_generated.py:153: in test_list_is_not_modified\n    detect_cycle(nodes[0])\ndetect_cycle.py:5: in detect_cycle\n    if hare.successor is None:\nE   AttributeError: 'NoneType' object has no attribute 'successor'\n=========================== short test summary info ============================\nFAILED test_generated.py::test_none_head_is_not_cyclic - AttributeError: 'Non...\nFAILED test_generated.py::test_acyclic_lists[2] - AttributeError: 'NoneType' ...\nFAILED test_generated.py::test_acyclic_lists[4] - AttributeError: 'NoneType' ...\nFAILED test_generated.py::test_acyclic_lists[6] - AttributeError: 'NoneType' ...\nFAILED test_generated.py::test_acyclic_lists[10] - AttributeError: 'NoneType'...\nFAILED test_generated.py::test_acyclic_lists[100] - AttributeError: 'NoneType...\nFAILED test_generated.py::test_large_acyclic_list - AttributeError: 'NoneType...\nFAILED test_generated.py::test_repeated_values_do_not_imply_cycle[2] - Attrib...\nFAILED test_generated.py::test_repeated_values_do_not_imply_cycle[4] - Attrib...\nFAILED test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[2] - ...\nFAILED test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[4] - ...\nFAILED test_generated.py::test_equal_but_distinct_nodes_are_not_a_cycle[8] - ...\nFAILED test_generated.py::test_falsy_nodes_without_cycle[2] - AttributeError:...\nFAILED test_generated.py::test_list_is_not_modified[None] - AttributeError: '...\n14 failed, 73 passed in 0.78s\n"
+  }
+}

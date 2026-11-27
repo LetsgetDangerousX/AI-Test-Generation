@@ -1,0 +1,474 @@
+{
+  "prompt": "Write a pytest test file for the Python module `depth_first_search`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from depth_first_search import depth_first_search`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nDepth-first Search\n\n\nInput:\n    startnode: A digraph node\n    goalnode: A digraph node\n\nOutput:\n    Whether goalnode is reachable from startnode\n\n## Source of `depth_first_search.py` (line numbers for reference)\n   1 | \n   2 | def depth_first_search(startnode, goalnode):\n   3 |     nodesvisited = set()\n   4 | \n   5 |     def search_from(node):\n   6 |         if node in nodesvisited:\n   7 |             return False\n   8 |         elif node is goalnode:\n   9 |             return True\n  10 |         else:\n  11 |             nodesvisited.add(node)\n  12 |             return any(\n  13 |                 search_from(nextnode) for nextnode in node.successors\n  14 |             )\n  15 | \n  16 |     return search_from(startnode)\n\n## Static analysis\n- def depth_first_search(startnode, goalnode) (lines 2-16): 2 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom depth_first_search import depth_first_search\nfrom node import Node\n\n\ndef make_graph(count, edges):\n    nodes = [Node(i, successors=[]) for i in range(count)]\n    for source, target in edges:\n        nodes[source].successors.append(nodes[target])\n    return nodes\n\n\nclass CountingNode:\n    \"\"\"Node that records expansions and fails fast on a repeated expansion.\"\"\"\n\n    def __init__(self, name, log):\n        self.name = name\n        self.log = log\n        self.children = []\n\n    @property\n    def successors(self):\n        assert self.name not in self.log, \"node expanded more than once\"\n        self.log.append(self.name)\n        return self.children\n\n\ndef make_counting_graph(count, edges):\n    log = []\n    nodes = [CountingNode(i, log) for i in range(count)]\n    for source, target in edges:\n        nodes[source].children.append(nodes[target])\n    return nodes, log\n\n\ndef test_start_is_goal():\n    node = Node(\"a\", successors=[])\n    assert depth_first_search(node, node) is True\n\n\ndef test_start_is_goal_with_self_loop():\n    nodes = make_graph(1, [(0, 0)])\n    assert depth_first_search(nodes[0], nodes[0]) is True\n\n\ndef test_direct_successor():\n    nodes = make_graph(2, [(0, 1)])\n    assert depth_first_search(nodes[0], nodes[1]) is True\n\n\ndef test_edges_are_directed():\n    nodes = make_graph(2, [(0, 1)])\n    assert depth_first_search(nodes[1], nodes[0]) is False\n\n\ndef test_disconnected_nodes():\n    nodes = make_graph(2, [])\n    assert depth_first_search(nodes[0], nodes[1]) is False\n\n\n@pytest.mark.parametrize(\n    \"start, goal, expected\",\n    [\n        (0, 1, True),\n        (0, 2, True),\n        (0, 3, True),\n        (0, 4, True),\n        (1, 3, True),\n        (1, 2, False),\n        (2, 4, True),\n        (3, 0, False),\n        (4, 3, False),\n        (0, 5, False),\n        (5, 0, False),\n        (5, 5, True),\n    ],\n)\ndef test_branching_graph(start, goal, expected):\n    nodes = make_graph(6, [(0, 1), (0, 2), (1, 3), (2, 4)])\n    assert depth_first_search(nodes[start], nodes[goal]) is expected\n\n\n@pytest.mark.parametrize(\"goal\", [1, 2, 3])\ndef test_goal_in_any_successor_position(goal):\n    nodes = make_graph(4, [(0, 1), (0, 2), (0, 3)])\n    assert depth_first_search(nodes[0], nodes[goal]) is True\n\n\ndef test_backtracks_after_dead_end():\n    nodes = make_graph(5, [(0, 1), (1, 2), (0, 3), (3, 4)])\n    assert depth_first_search(nodes[0], nodes[4]) is True\n\n\ndef test_self_loop_unreachable_goal():\n    nodes = make_graph(2, [(0, 0)])\n    assert depth_first_search(nodes[0], nodes[1]) is False\n\n\ndef test_self_loop_before_goal_edge():\n    nodes = make_graph(2, [(0, 0), (0, 1)])\n    assert depth_first_search(nodes[0], nodes[1]) is True\n\n\ndef test_cycle_unreachable_goal():\n    nodes = make_graph(4, [(0, 1), (1, 2), (2, 0)])\n    assert depth_first_search(nodes[0], nodes[3]) is False\n\n\ndef test_cycle_with_exit_to_goal():\n    nodes = make_graph(4, [(0, 1), (1, 2), (2, 0), (2, 3)])\n    assert depth_first_search(nodes[0], nodes[3]) is True\n\n\ndef test_goal_reached_around_cycle():\n    nodes = make_graph(3, [(0, 1), (1, 2), (2, 0)])\n    assert depth_first_search(nodes[1], nodes[0]) is True\n\n\n@pytest.mark.parametrize(\"length\", [2, 10, 200])\ndef test_long_chain(length):\n    nodes = make_graph(length, [(i, i + 1) for i in range(length - 1)])\n    assert depth_first_search(nodes[0], nodes[-1]) is True\n    assert depth_first_search(nodes[-1], nodes[0]) is False\n\n\ndef test_repeated_calls_do_not_share_visited_state():\n    nodes = make_graph(3, [(0, 1), (1, 2)])\n    assert depth_first_search(nodes[0], nodes[2]) is True\n    assert depth_first_search(nodes[0], nodes[2]) is True\n    assert depth_first_search(nodes[1], nodes[2]) is True\n\n\ndef test_graph_is_not_modified():\n    nodes = make_graph(3, [(0, 1), (1, 2), (2, 0)])\n    depth_first_search(nodes[0], nodes[2])\n    assert nodes[0].successors == [nodes[1]]\n    assert nodes[1].successors == [nodes[2]]\n    assert nodes[2].successors == [nodes[0]]\n\n\ndef test_distinct_node_with_same_value_is_not_goal():\n    start = Node(\"same\", successors=[])\n    goal = Node(\"same\", successors=[])\n    assert depth_first_search(start, goal) is False\n\n\ndef test_goal_is_matched_by_identity_not_equality():\n    class AlwaysEqualNode(Node):\n        def __eq__(self, other):\n            return isinstance(other, AlwaysEqualNode)\n\n        def __hash__(self):\n            return 1\n\n    start = AlwaysEqualNode(successors=[])\n    goal = AlwaysEqualNode(successors=[])\n    assert depth_first_search(start, goal) is False\n\n\ndef test_each_node_expanded_once_in_dense_graph():\n    size = 8\n    edges = [(i, j) for i in range(size) for j in range(size)]\n    nodes, log = make_counting_graph(size + 1, edges)\n    assert depth_first_search(nodes[0], nodes[size]) is False\n    assert sorted(log) == list(range(size))\n\n\ndef test_shared_descendant_expanded_once():\n    nodes, log = make_counting_graph(5, [(0, 1), (0, 2), (1, 3), (2, 3)])\n    assert depth_first_search(nodes[0], nodes[4]) is False\n    assert log == [0, 1, 3, 2]\n\n\ndef test_search_is_depth_first_and_stops_at_goal():\n    nodes, log = make_counting_graph(\n        5, [(0, 1), (0, 2), (1, 3), (3, 4), (2, 4)]\n    )\n    assert depth_first_search(nodes[0], nodes[4]) is True\n    assert log == [0, 1, 3]\n\n\ndef test_goal_is_not_expanded_when_it_is_start():\n    nodes, log = make_counting_graph(2, [(0, 1)])\n    assert depth_first_search(nodes[0], nodes[0]) is True\n    assert log == []\n\n\ndef test_none_goal_is_unreachable():\n    nodes = make_graph(2, [(0, 1)])\n    assert depth_first_search(nodes[0], None) is False\n\n\ndef test_none_start_raises():\n    goal = Node(successors=[])\n    with pytest.raises(AttributeError):\n        depth_first_search(None, goal)\n\n\ndef test_start_without_successors_attribute_raises():\n    with pytest.raises(AttributeError):\n        depth_first_search(object(), object())\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1443,
+    "output_tokens": 3166,
+    "cost_usd": 0.037427999999999996,
+    "duration_seconds": 22.610000000000582,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_start_is_goal",
+      "test_start_is_goal_with_self_loop",
+      "test_direct_successor",
+      "test_edges_are_directed",
+      "test_disconnected_nodes",
+      "test_branching_graph",
+      "test_goal_in_any_successor_position",
+      "test_backtracks_after_dead_end",
+      "test_self_loop_unreachable_goal",
+      "test_self_loop_before_goal_edge",
+      "test_cycle_unreachable_goal",
+      "test_cycle_with_exit_to_goal",
+      "test_goal_reached_around_cycle",
+      "test_long_chain",
+      "test_repeated_calls_do_not_share_visited_state",
+      "test_graph_is_not_modified",
+      "test_distinct_node_with_same_value_is_not_goal",
+      "test_goal_is_matched_by_identity_not_equality",
+      "test_each_node_expanded_once_in_dense_graph",
+      "test_shared_descendant_expanded_once",
+      "test_search_is_depth_first_and_stops_at_goal",
+      "test_goal_is_not_expanded_when_it_is_start",
+      "test_none_goal_is_unreachable",
+      "test_none_start_raises",
+      "test_start_without_successors_attribute_raises"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_is_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_with_self_loop",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-1-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-2-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-3-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-4-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[1-3-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[1-2-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[2-4-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[3-0-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[4-3-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-5-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[5-0-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[5-5-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_backtracks_after_dead_end",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_unreachable_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_before_goal_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_unreachable_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_exit_to_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reached_around_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[200]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_do_not_share_visited_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_graph_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_node_with_same_value_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_matched_by_identity_not_equality",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_node_expanded_once_in_dense_graph",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shared_descendant_expanded_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_search_is_depth_first_and_stops_at_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_not_expanded_when_it_is_start",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_goal_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 4.0939999999973224,
+    "sandbox_error": null,
+    "log_tail": "........................................                                 [100%]\n40 passed in 0.60s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_is_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_with_self_loop",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_nodes",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-1-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-2-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-3-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-4-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[1-3-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[1-2-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[2-4-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[3-0-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[4-3-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[0-5-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[5-0-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_branching_graph[5-5-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_in_any_successor_position[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_backtracks_after_dead_end",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_unreachable_goal",
+        "outcome": "failed",
+        "message": "test_generated.py:97: in test_self_loop_unreachable_goal\n    assert depth_first_search(nodes[0], nodes[1]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_before_goal_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_self_loop_before_goal_edge\n    assert depth_first_search(nodes[0], nodes[1]) is True\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_unreachable_goal",
+        "outcome": "failed",
+        "message": "test_generated.py:107: in test_cycle_unreachable_goal\n    assert depth_first_search(nodes[0], nodes[3]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_exit_to_goal",
+        "outcome": "failed",
+        "message": "test_generated.py:112: in test_cycle_with_exit_to_goal\n    assert depth_first_search(nodes[0], nodes[3]) is True\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)"
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reached_around_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain[200]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_do_not_share_visited_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_graph_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_distinct_node_with_same_value_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_matched_by_identity_not_equality",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_node_expanded_once_in_dense_graph",
+        "outcome": "failed",
+        "message": "test_generated.py:165: in test_each_node_expanded_once_in_dense_graph\n    assert depth_first_search(nodes[0], nodes[size]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:11: in search_from\n    search_from(nextnode) for nextnode in node.successors\ntest_generated.py:24: in successors\n    assert self.name not in self.log, \"node expanded more than once\"\nE   AssertionError: node expanded more than once\nE   assert 0 not in [0]\nE    +  where 0 = <test_generated.CountingNode object at 0x723cb90080b0>.name\nE    +  and   [0] = <test_generated.CountingNode object at 0x723cb90080b0>.log"
+      },
+      {
+        "nodeid": "test_generated.py::test_shared_descendant_expanded_once",
+        "outcome": "failed",
+        "message": "test_generated.py:171: in test_shared_descendant_expanded_once\n    assert depth_first_search(nodes[0], nodes[4]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:11: in search_from\n    search_from(nextnode) for nextnode in node.successors\ntest_generated.py:24: in successors\n    assert self.name not in self.log, \"node expanded more than once\"\nE   AssertionError: node expanded more than once\nE   assert 3 not in [0, 1, 3, 2]\nE    +  where 3 = <test_generated.CountingNode object at 0x723cb8fb3d10>.name\nE    +  and   [0, 1, 3, 2] = <test_generated.CountingNode object at 0x723cb8fb3d10>.log"
+      },
+      {
+        "nodeid": "test_generated.py::test_search_is_depth_first_and_stops_at_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_is_not_expanded_when_it_is_start",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_goal_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_start_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.14100000000326,
+    "sandbox_error": null,
+    "log_tail": "uccessors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\nE   RecursionError: maximum recursion depth exceeded\n!!! Recursion detected (same locals & position)\n_________________ test_each_node_expanded_once_in_dense_graph __________________\ntest_generated.py:165: in test_each_node_expanded_once_in_dense_graph\n    assert depth_first_search(nodes[0], nodes[size]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:11: in search_from\n    search_from(nextnode) for nextnode in node.successors\ntest_generated.py:24: in successors\n    assert self.name not in self.log, \"node expanded more than once\"\nE   AssertionError: node expanded more than once\nE   assert 0 not in [0]\nE    +  where 0 = <test_generated.CountingNode object at 0x723cb90080b0>.name\nE    +  and   [0] = <test_generated.CountingNode object at 0x723cb90080b0>.log\n_____________________ test_shared_descendant_expanded_once _____________________\ntest_generated.py:171: in test_shared_descendant_expanded_once\n    assert depth_first_search(nodes[0], nodes[4]) is False\ndepth_first_search.py:14: in depth_first_search\n    return search_from(startnode)\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:10: in search_from\n    return any(\ndepth_first_search.py:11: in <genexpr>\n    search_from(nextnode) for nextnode in node.successors\ndepth_first_search.py:11: in search_from\n    search_from(nextnode) for nextnode in node.successors\ntest_generated.py:24: in successors\n    assert self.name not in self.log, \"node expanded more than once\"\nE   AssertionError: node expanded more than once\nE   assert 3 not in [0, 1, 3, 2]\nE    +  where 3 = <test_generated.CountingNode object at 0x723cb8fb3d10>.name\nE    +  and   [0, 1, 3, 2] = <test_generated.CountingNode object at 0x723cb8fb3d10>.log\n=========================== short test summary info ============================\nFAILED test_generated.py::test_self_loop_unreachable_goal - RecursionError: m...\nFAILED test_generated.py::test_self_loop_before_goal_edge - RecursionError: m...\nFAILED test_generated.py::test_cycle_unreachable_goal - RecursionError: maxim...\nFAILED test_generated.py::test_cycle_with_exit_to_goal - RecursionError: maxi...\nFAILED test_generated.py::test_each_node_expanded_once_in_dense_graph - Asser...\nFAILED test_generated.py::test_shared_descendant_expanded_once - AssertionErr...\n6 failed, 34 passed in 0.68s\n"
+  }
+}

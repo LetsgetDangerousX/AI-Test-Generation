@@ -1,0 +1,546 @@
+{
+  "prompt": "Write a pytest test file for the Python module `flatten`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from flatten import flatten`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nFlatten\n\nFlattens a nested list data structure into a single list.\n\n\nInput:\n    arr: A list\n\nPrecondition:\n    The input has no list containment cycles\n\nOutput:\n    A generator for the input's non-list objects\n\nExample:\n    >>> list(flatten([[1, [], [2, 3]], [[4]], 5]))\n    [1, 2, 3, 4, 5]\n\n## Source of `flatten.py` (line numbers for reference)\n   1 | \n   2 | def flatten(arr):\n   3 |     for x in arr:\n   4 |         if isinstance(x, list):\n   5 |             for y in flatten(x):\n   6 |                 yield y\n   7 |         else:\n   8 |             yield x\n   9 |\n\n## Static analysis\n- def flatten(arr) (lines 2-8): 1 branch point(s); 2 loop(s); recursive; generator (returns an iterator; use list(...) to compare)",
+  "response": {
+    "text": "```python\nimport inspect\n\nimport pytest\n\nfrom flatten import flatten\n\n\n@pytest.mark.parametrize(\n    \"arr, expected\",\n    [\n        ([[1, [], [2, 3]], [[4]], 5], [1, 2, 3, 4, 5]),\n        ([], []),\n        ([[]], []),\n        ([[], [], []], []),\n        ([[[[]]], [[], [[]]]], []),\n        ([1], [1]),\n        ([1, 2, 3], [1, 2, 3]),\n        ([[1]], [1]),\n        ([[[[[1]]]]], [1]),\n        ([[1, 2], [3, 4]], [1, 2, 3, 4]),\n        ([1, [2, [3, [4, [5]]]]], [1, 2, 3, 4, 5]),\n        ([[[[[1], 2], 3], 4], 5], [1, 2, 3, 4, 5]),\n        ([[], 1, [], 2, []], [1, 2]),\n        ([3, [1, [2]], 0], [3, 1, 2, 0]),\n        ([1, [1, [1]], 1], [1, 1, 1, 1]),\n        ([[1, 2], 3, [4, [5, 6], 7], 8], [1, 2, 3, 4, 5, 6, 7, 8]),\n    ],\n)\ndef test_flatten_values(arr, expected):\n    assert list(flatten(arr)) == expected\n\n\n@pytest.mark.parametrize(\"value\", [0, None, False, \"\", 0.0])\ndef test_falsy_scalars_are_preserved(value):\n    result = list(flatten([value, [value, [value]]]))\n    assert len(result) == 3\n    assert all(item is value for item in result)\n\n\n@pytest.mark.parametrize(\n    \"value\",\n    [\n        \"abc\",\n        \"a\",\n        b\"abc\",\n        bytearray(b\"xy\"),\n        (1, 2),\n        (),\n        ([1], [2]),\n        {1, 2},\n        frozenset({3}),\n        {\"a\": [1]},\n        range(3),\n    ],\n)\ndef test_non_list_iterables_are_not_flattened(value):\n    result = list(flatten([[value]]))\n    assert len(result) == 1\n    assert result[0] is value\n\n\ndef test_generator_object_element_is_yielded_unconsumed():\n    inner = (i for i in [1, 2])\n    result = list(flatten([inner]))\n    assert len(result) == 1\n    assert result[0] is inner\n    assert list(inner) == [1, 2]\n\n\ndef test_list_subclass_is_flattened():\n    class MyList(list):\n        pass\n\n    assert list(flatten([MyList([1, MyList([2])]), 3])) == [1, 2, 3]\n\n\ndef test_object_identity_is_preserved():\n    first = object()\n    second = object()\n    result = list(flatten([[first], [[second]]]))\n    assert len(result) == 2\n    assert result[0] is first\n    assert result[1] is second\n\n\ndef test_mixed_types_keep_order():\n    arr = [\"ab\", [1.5, (2, [3])], [None, [True]]]\n    assert list(flatten(arr)) == [\"ab\", 1.5, (2, [3]), None, True]\n\n\ndef test_repeated_sublist_is_expanded_each_time():\n    shared = [1, 2]\n    assert list(flatten([shared, [shared], shared])) == [1, 2, 1, 2, 1, 2]\n\n\ndef test_input_is_not_mutated():\n    inner = [2, [3]]\n    arr = [1, inner, []]\n    list(flatten(arr))\n    assert arr == [1, [2, [3]], []]\n    assert arr[1] is inner\n\n\ndef test_returns_generator():\n    assert inspect.isgenerator(flatten([1, 2]))\n\n\ndef test_values_are_yielded_one_at_a_time():\n    gen = flatten([[1, [2]], 3])\n    assert next(gen) == 1\n    assert next(gen) == 2\n    assert next(gen) == 3\n    with pytest.raises(StopIteration):\n        next(gen)\n\n\ndef test_exhausted_generator_stays_empty():\n    gen = flatten([1, [2]])\n    assert list(gen) == [1, 2]\n    assert list(gen) == []\n\n\ndef test_separate_calls_are_independent():\n    arr = [1, [2, 3]]\n    first = flatten(arr)\n    second = flatten(arr)\n    assert next(first) == 1\n    assert next(first) == 2\n    assert next(second) == 1\n    assert list(first) == [3]\n    assert list(second) == [2, 3]\n\n\ndef test_large_flat_list():\n    assert list(flatten(list(range(10000)))) == list(range(10000))\n\n\ndef test_many_sublists():\n    arr = [[i, [i + 1]] for i in range(0, 2000, 2)]\n    assert list(flatten(arr)) == list(range(2000))\n\n\ndef test_deeply_nested_list():\n    arr = [0]\n    for i in range(1, 101):\n        arr = [arr, i]\n    assert list(flatten(arr)) == list(range(101))\n\n\n@pytest.mark.parametrize(\"bad_input\", [5, None, 1.5])\ndef test_non_iterable_input_raises_type_error(bad_input):\n    with pytest.raises(TypeError):\n        list(flatten(bad_input))\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1181,
+    "output_tokens": 2099,
+    "cost_usd": 0.025710000000000004,
+    "duration_seconds": 16.125,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_flatten_values",
+      "test_falsy_scalars_are_preserved",
+      "test_non_list_iterables_are_not_flattened",
+      "test_generator_object_element_is_yielded_unconsumed",
+      "test_list_subclass_is_flattened",
+      "test_object_identity_is_preserved",
+      "test_mixed_types_keep_order",
+      "test_repeated_sublist_is_expanded_each_time",
+      "test_input_is_not_mutated",
+      "test_returns_generator",
+      "test_values_are_yielded_one_at_a_time",
+      "test_exhausted_generator_stays_empty",
+      "test_separate_calls_are_independent",
+      "test_large_flat_list",
+      "test_many_sublists",
+      "test_deeply_nested_list",
+      "test_non_iterable_input_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr8-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr9-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr10-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr12-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr13-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr14-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr15-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[0.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[abc0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[abc1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_object_element_is_yielded_unconsumed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_list_subclass_is_flattened",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_object_identity_is_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_keep_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_sublist_is_expanded_each_time",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_are_yielded_one_at_a_time",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_empty",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_separate_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_many_sublists",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_deeply_nested_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[1.5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 5.312999999994645,
+    "sandbox_error": null,
+    "log_tail": "................................................                         [100%]\n48 passed in 0.44s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96daebe260>] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96daebe0a0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96daebf300>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96daebf300> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96daebfca0>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96daebfae0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr7-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf4ac0>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf4ac0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr8-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf59a0>] == [1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf59a0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr9-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf6500>] == [1, 2, 3, 4]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf6260> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr10-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf7a00>] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf7300> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dade0660>] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dade09e0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr12-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf73e0>] == [1, 2]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf75a0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr13-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf5b60>] == [3, 1, 2, 0]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf5c40> != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr14-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...7c96dadf50e0>] == [1, 1, 1, 1]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf5d20> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_flatten_values[arr15-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:30: in test_flatten_values\n    assert list(flatten(arr)) == expected\nE   assert [<generator o...adf4040>, ...] == [1, 2, 3, 4, 5, 6, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf4ba0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_falsy_scalars_are_preserved\n    assert all(item is value for item in result)\nE   assert False\nE    +  where False = all(<generator object test_falsy_scalars_are_preserved.<locals>.<genexpr> at 0x7c96dae66dc0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[None]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_falsy_scalars_are_preserved\n    assert all(item is value for item in result)\nE   assert False\nE    +  where False = all(<generator object test_falsy_scalars_are_preserved.<locals>.<genexpr> at 0x7c96dafe97d0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[False]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_falsy_scalars_are_preserved\n    assert all(item is value for item in result)\nE   assert False\nE    +  where False = all(<generator object test_falsy_scalars_are_preserved.<locals>.<genexpr> at 0x7c96dae0b510>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_falsy_scalars_are_preserved\n    assert all(item is value for item in result)\nE   assert False\nE    +  where False = all(<generator object test_falsy_scalars_are_preserved.<locals>.<genexpr> at 0x7c96dae679f0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_scalars_are_preserved[0.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:37: in test_falsy_scalars_are_preserved\n    assert all(item is value for item in result)\nE   assert False\nE    +  where False = all(<generator object test_falsy_scalars_are_preserved.<locals>.<genexpr> at 0x7c96dae63d30>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[abc0]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   AssertionError: assert <generator object flatten at 0x7c96dade2f80> is 'abc'"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[a]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   AssertionError: assert <generator object flatten at 0x7c96dade3a00> is 'a'"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[abc1]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   AssertionError: assert <generator object flatten at 0x7c96dadd8580> is b'abc'"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value3]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   AssertionError: assert <generator object flatten at 0x7c96dade3a00> is bytearray(b'xy')"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value4]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96dade2f80> is (1, 2)"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value5]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96dade2260> is ()"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value6]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96dade1700> is ([1], [2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value7]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96daeac200> is {1, 2}"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value8]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96daebe420> is frozenset({3})"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value9]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   AssertionError: assert <generator object flatten at 0x7c96daebece0> is {'a': [1]}"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_list_iterables_are_not_flattened[value10]",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_non_list_iterables_are_not_flattened\n    assert result[0] is value\nE   assert <generator object flatten at 0x7c96daebfae0> is range(0, 3)"
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_object_element_is_yielded_unconsumed",
+        "outcome": "failed",
+        "message": "test_generated.py:66: in test_generator_object_element_is_yielded_unconsumed\n    assert result[0] is inner\nE   assert <generator object flatten at 0x7c96dadf49e0> is <generator object test_generator_object_element_is_yielded_unconsumed.<locals>.<genexpr> at 0x7c96dae25d80>"
+      },
+      {
+        "nodeid": "test_generated.py::test_list_subclass_is_flattened",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_list_subclass_is_flattened\n    assert list(flatten([MyList([1, MyList([2])]), 3])) == [1, 2, 3]\nE   assert [<generator o...7c96dadf5460>] == [1, 2, 3]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf4d60> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_object_identity_is_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_object_identity_is_preserved\n    assert result[0] is first\nE   assert <generator object flatten at 0x7c96dadf6420> is <object object at 0x7c96dc568f50>"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_keep_order",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_mixed_types_keep_order\n    assert list(flatten(arr)) == [\"ab\", 1.5, (2, [3]), None, True]\nE   AssertionError: assert [<generator o...7c96dadf7760>] == ['ab', 1.5, (...), None, True]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dadf6960> != 'ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_sublist_is_expanded_each_time",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_repeated_sublist_is_expanded_each_time\n    assert list(flatten([shared, [shared], shared])) == [1, 2, 1, 2, 1, 2]\nE   assert [<generator o...7c96daebf3e0>] == [1, 2, 1, 2, 1, 2]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96daebf4c0> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_values_are_yielded_one_at_a_time",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_values_are_yielded_one_at_a_time\n    assert next(gen) == 1\nE   assert <generator object flatten at 0x7c96daebdd20> == 1\nE    +  where <generator object flatten at 0x7c96daebdd20> = next(<generator object flatten at 0x7c96daebec00>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_empty",
+        "outcome": "failed",
+        "message": "test_generated.py:119: in test_exhausted_generator_stays_empty\n    assert list(gen) == [1, 2]\nE   assert [<generator o...7c96dade1460>] == [1, 2]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96daeaf760> != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_separate_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_separate_calls_are_independent\n    assert next(first) == 1\nE   assert <generator object flatten at 0x7c96dade1000> == 1\nE    +  where <generator object flatten at 0x7c96dade1000> = next(<generator object flatten at 0x7c96dade1e00>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_flat_list",
+        "outcome": "failed",
+        "message": "test_generated.py:135: in test_large_flat_list\n    assert list(flatten(list(range(10000)))) == list(range(10000))\nE   assert [<generator o...ade2500>, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dade2260> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_many_sublists",
+        "outcome": "failed",
+        "message": "test_generated.py:140: in test_many_sublists\n    assert list(flatten(arr)) == list(range(2000))\nE   assert [<generator o...ab62dc0>, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96dab62880> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_deeply_nested_list",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_deeply_nested_list\n    assert list(flatten(arr)) == list(range(101))\nE   assert [<generator o...adf5ee0>, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: <generator object flatten at 0x7c96db839540> != 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error[1.5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.9059999999881256,
+    "sandbox_error": null,
+    "log_tail": "pected5] - assert [<gene...\nFAILED test_generated.py::test_flatten_values[arr6-expected6] - assert [<gene...\nFAILED test_generated.py::test_flatten_values[arr7-expected7] - assert [<gene...\nFAILED test_generated.py::test_flatten_values[arr8-expected8] - assert [<gene...\nFAILED test_generated.py::test_flatten_values[arr9-expected9] - assert [<gene...\nFAILED test_generated.py::test_flatten_values[arr10-expected10] - assert [<ge...\nFAILED test_generated.py::test_flatten_values[arr11-expected11] - assert [<ge...\nFAILED test_generated.py::test_flatten_values[arr12-expected12] - assert [<ge...\nFAILED test_generated.py::test_flatten_values[arr13-expected13] - assert [<ge...\nFAILED test_generated.py::test_flatten_values[arr14-expected14] - assert [<ge...\nFAILED test_generated.py::test_flatten_values[arr15-expected15] - assert [<ge...\nFAILED test_generated.py::test_falsy_scalars_are_preserved[0] - assert False\nFAILED test_generated.py::test_falsy_scalars_are_preserved[None] - assert False\nFAILED test_generated.py::test_falsy_scalars_are_preserved[False] - assert False\nFAILED test_generated.py::test_falsy_scalars_are_preserved[] - assert False\nFAILED test_generated.py::test_falsy_scalars_are_preserved[0.0] - assert False\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[abc0] - A...\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[a] - Asse...\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[abc1] - A...\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value3]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value4]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value5]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value6]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value7]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value8]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value9]\nFAILED test_generated.py::test_non_list_iterables_are_not_flattened[value10]\nFAILED test_generated.py::test_generator_object_element_is_yielded_unconsumed\nFAILED test_generated.py::test_list_subclass_is_flattened - assert [<generato...\nFAILED test_generated.py::test_object_identity_is_preserved - assert <generat...\nFAILED test_generated.py::test_mixed_types_keep_order - AssertionError: asser...\nFAILED test_generated.py::test_repeated_sublist_is_expanded_each_time - asser...\nFAILED test_generated.py::test_values_are_yielded_one_at_a_time - assert <gen...\nFAILED test_generated.py::test_exhausted_generator_stays_empty - assert [<gen...\nFAILED test_generated.py::test_separate_calls_are_independent - assert <gener...\nFAILED test_generated.py::test_large_flat_list - assert [<generator o...ade25...\nFAILED test_generated.py::test_many_sublists - assert [<generator o...ab62dc0...\nFAILED test_generated.py::test_deeply_nested_list - assert [<generator o...ad...\n39 failed, 9 passed in 0.76s\n"
+  }
+}

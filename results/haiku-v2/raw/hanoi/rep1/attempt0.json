@@ -1,0 +1,2659 @@
+{
+  "prompt": "Write a pytest test file for the Python module `hanoi`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from hanoi import hanoi`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nTowers of Hanoi\nhanoi\n\n\nAn algorithm for solving the Towers of Hanoi puzzle.  Three pegs exist, with a stack of differently-sized\ndisks beginning on one peg, ordered from smallest on top to largest on bottom.  The goal is to move the\nentire stack to a different peg via a series of steps.  Each step must move a single disk from one peg to\nanother. At no point may a disk be placed on top of another smaller disk.\n\nInput:\n    height: The height of the initial stack of disks.\n    start: The numbered peg where the initial stack resides.\n    end: The numbered peg which the stack must be moved onto.\n\nPreconditions:\n    height >= 0\n    start in (1, 2, 3)\n    end in (1, 2, 3)\n\nOutput:\n    An ordered list of pairs (a, b) representing the shortest series of steps (each step moving\n    the top disk from peg a to peg b) that solves the puzzle.\n\n## Source of `hanoi.py` (line numbers for reference)\n   1 | \n   2 | def hanoi(height, start=1, end=3):\n   3 |     steps = []\n   4 |     if height > 0:\n   5 |         helper = ({1, 2, 3} - {start} - {end}).pop()\n   6 |         steps.extend(hanoi(height - 1, start, helper))\n   7 |         steps.append((start, end))\n   8 |         steps.extend(hanoi(height - 1, helper, end))\n   9 | \n  10 |     return steps\n\n## Static analysis\n- def hanoi(height, start=1, end=3) (lines 2-10): 1 branch point(s); 0 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport collections\n\nimport pytest\n\nfrom hanoi import hanoi\n\n\nPEGS = (1, 2, 3)\nPEG_PAIRS = [(s, e) for s in PEGS for e in PEGS if s != e]\n\n\ndef simulate(height, start, end, moves):\n    \"\"\"Replay moves on a model of the puzzle and check every rule.\n\n    Returns the list of disk ids in the order they were moved.\n    \"\"\"\n    pegs = {1: [], 2: [], 3: []}\n    # Bottom-to-top: largest disk first, smallest on top (end of list).\n    pegs[start] = list(range(height, 0, -1))\n    moved_disks = []\n\n    for step in moves:\n        assert isinstance(step, tuple) and len(step) == 2, f\"bad step {step!r}\"\n        a, b = step\n        assert a in pegs and b in pegs, f\"invalid peg in step {step!r}\"\n        assert a != b, f\"step moves onto the same peg: {step!r}\"\n        assert pegs[a], f\"step {step!r} moves from an empty peg\"\n        disk = pegs[a][-1]\n        if pegs[b]:\n            assert pegs[b][-1] > disk, (\n                f\"step {step!r} places disk {disk} on smaller disk {pegs[b][-1]}\"\n            )\n        pegs[a].pop()\n        pegs[b].append(disk)\n        moved_disks.append(disk)\n\n    # Goal: whole stack on `end`, in original order, nothing elsewhere.\n    assert pegs[end] == list(range(height, 0, -1))\n    for peg in PEGS:\n        if peg != end:\n            assert pegs[peg] == []\n    return moved_disks\n\n\n# ---------------------------------------------------------------------------\n# Height zero\n# ---------------------------------------------------------------------------\n\ndef test_height_zero_default_pegs_returns_empty_list():\n    assert hanoi(0) == []\n\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\ndef test_height_zero_any_pegs_returns_empty_list(start, end):\n    assert hanoi(0, start, end) == []\n\n\n# ---------------------------------------------------------------------------\n# Height one\n# ---------------------------------------------------------------------------\n\ndef test_height_one_default_is_single_move_1_to_3():\n    assert hanoi(1) == [(1, 3)]\n\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\ndef test_height_one_is_single_direct_move(start, end):\n    assert hanoi(1, start, end) == [(start, end)]\n\n\n# ---------------------------------------------------------------------------\n# Exact sequences for small heights\n# ---------------------------------------------------------------------------\n\ndef test_height_two_default_exact_sequence():\n    assert hanoi(2) == [(1, 2), (1, 3), (2, 3)]\n\n\ndef test_height_two_1_to_2_exact_sequence():\n    assert hanoi(2, 1, 2) == [(1, 3), (1, 2), (3, 2)]\n\n\ndef test_height_two_3_to_1_exact_sequence():\n    assert hanoi(2, 3, 1) == [(3, 2), (3, 1), (2, 1)]\n\n\ndef test_height_three_default_exact_sequence():\n    assert hanoi(3) == [\n        (1, 3), (1, 2), (3, 2), (1, 3),\n        (2, 1), (2, 3), (1, 3),\n    ]\n\n\n# ---------------------------------------------------------------------------\n# Shortest-solution length: 2**n - 1\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"height\", range(0, 13))\ndef test_default_move_count_is_optimal(height):\n    assert len(hanoi(height)) == 2 ** height - 1\n\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\n@pytest.mark.parametrize(\"height\", [1, 2, 5, 8])\ndef test_move_count_is_optimal_for_all_peg_pairs(height, start, end):\n    assert len(hanoi(height, start, end)) == 2 ** height - 1\n\n\n# ---------------------------------------------------------------------------\n# Legality and goal state via simulation\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\n@pytest.mark.parametrize(\"height\", range(0, 8))\ndef test_moves_are_legal_and_solve_puzzle(height, start, end):\n    simulate(height, start, end, hanoi(height, start, end))\n\n\n@pytest.mark.parametrize(\"height\", range(1, 9))\ndef test_default_moves_are_legal_and_solve_puzzle(height):\n    simulate(height, 1, 3, hanoi(height))\n\n\n# ---------------------------------------------------------------------------\n# Per-disk move counts: disk k (1 = smallest) must move 2**(n-k) times\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\n@pytest.mark.parametrize(\"height\", range(1, 8))\ndef test_each_disk_moves_expected_number_of_times(height, start, end):\n    disks = simulate(height, start, end, hanoi(height, start, end))\n    counts = collections.Counter(disks)\n    for k in range(1, height + 1):\n        assert counts[k] == 2 ** (height - k), f\"disk {k} moved {counts[k]} times\"\n\n\n# ---------------------------------------------------------------------------\n# Endpoints of the solution\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\n@pytest.mark.parametrize(\"height\", range(1, 8))\ndef test_first_move_leaves_start_and_last_move_enters_end(height, start, end):\n    moves = hanoi(height, start, end)\n    assert moves[0][0] == start\n    assert moves[-1][1] == end\n\n\n# ---------------------------------------------------------------------------\n# Symmetry: relabelling pegs of the default solution gives the solution\n# for any other peg pair.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"start,end\", PEG_PAIRS)\n@pytest.mark.parametrize(\"height\", range(0, 7))\ndef test_result_is_peg_relabelling_of_default_solution(height, start, end):\n    helper = ({1, 2, 3} - {start, end}).pop()\n    mapping = {1: start, 2: helper, 3: end}\n    expected = [(mapping[a], mapping[b]) for a, b in hanoi(height)]\n    assert hanoi(height, start, end) == expected\n\n\n# ---------------------------------------------------------------------------\n# Defaults and output shape\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"height\", range(0, 8))\ndef test_default_arguments_match_explicit_1_and_3(height):\n    assert hanoi(height) == hanoi(height, 1, 3)\n\n\n@pytest.mark.parametrize(\"height\", range(0, 6))\ndef test_returns_list_of_int_pairs(height):\n    result = hanoi(height)\n    assert isinstance(result, list)\n    for step in result:\n        assert isinstance(step, tuple)\n        assert len(step) == 2\n        assert all(isinstance(peg, int) for peg in step)\n        assert all(peg in PEGS for peg in step)\n        assert step[0] != step[1]\n\n\ndef test_repeated_calls_are_deterministic():\n    assert hanoi(6, 2, 1) == hanoi(6, 2, 1)\n\n\ndef test_returned_list_is_not_shared_between_calls():\n    first = hanoi(3)\n    first.append((9, 9))\n    first.clear()\n    assert hanoi(3) == [\n        (1, 3), (1, 2), (3, 2), (1, 3),\n        (2, 1), (2, 3), (1, 3),\n    ]\n\n\n@pytest.mark.parametrize(\"height\", [1, 2, 3, 4, 10, 12])\ndef test_no_step_is_outside_pegs_one_to_three(height):\n    for a, b in hanoi(height):\n        assert a in PEGS and b in PEGS\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1451,
+    "output_tokens": 5781,
+    "cost_usd": 0.0031805,
+    "duration_seconds": 31.812000000005355,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_height_zero_default_pegs_returns_empty_list",
+      "test_height_zero_any_pegs_returns_empty_list",
+      "test_height_one_default_is_single_move_1_to_3",
+      "test_height_one_is_single_direct_move",
+      "test_height_two_default_exact_sequence",
+      "test_height_two_1_to_2_exact_sequence",
+      "test_height_two_3_to_1_exact_sequence",
+      "test_height_three_default_exact_sequence",
+      "test_default_move_count_is_optimal",
+      "test_move_count_is_optimal_for_all_peg_pairs",
+      "test_moves_are_legal_and_solve_puzzle",
+      "test_default_moves_are_legal_and_solve_puzzle",
+      "test_each_disk_moves_expected_number_of_times",
+      "test_first_move_leaves_start_and_last_move_enters_end",
+      "test_result_is_peg_relabelling_of_default_solution",
+      "test_default_arguments_match_explicit_1_and_3",
+      "test_returns_list_of_int_pairs",
+      "test_repeated_calls_are_deterministic",
+      "test_returned_list_is_not_shared_between_calls",
+      "test_no_step_is_outside_pegs_one_to_three"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_height_zero_default_pegs_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_default_is_single_move_1_to_3",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_default_exact_sequence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_1_to_2_exact_sequence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_3_to_1_exact_sequence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_three_default_exact_sequence",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_list_is_not_shared_between_calls",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[12]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.625,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 27%]\n........................................................................ [ 55%]\n........................................................................ [ 83%]\n...........................................                              [100%]\n259 passed in 0.69s\n"
+  },
+  "coverage": {
+    "num_statements": 8,
+    "covered_lines": 8,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_height_zero_default_pegs_returns_empty_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_zero_any_pegs_returns_empty_list[3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_default_is_single_move_1_to_3",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_height_one_default_is_single_move_1_to_3\n    assert hanoi(1) == [(1, 3)]\nE   assert [(1, 2)] == [(1, 3)]\nE     \nE     At index 0 diff: (1, 2) != (1, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(1, 3)] == [(1, 2)]\nE     \nE     At index 0 diff: (1, 3) != (1, 2)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(1, 2)] == [(1, 3)]\nE     \nE     At index 0 diff: (1, 2) != (1, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(2, 3)] == [(2, 1)]\nE     \nE     At index 0 diff: (2, 3) != (2, 1)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(2, 1)] == [(2, 3)]\nE     \nE     At index 0 diff: (2, 1) != (2, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(3, 2)] == [(3, 1)]\nE     \nE     At index 0 diff: (3, 2) != (3, 1)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_one_is_single_direct_move[3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_height_one_is_single_direct_move\n    assert hanoi(1, start, end) == [(start, end)]\nE   assert [(3, 1)] == [(3, 2)]\nE     \nE     At index 0 diff: (3, 1) != (3, 2)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_default_exact_sequence",
+        "outcome": "failed",
+        "message": "test_generated.py:76: in test_height_two_default_exact_sequence\n    assert hanoi(2) == [(1, 2), (1, 3), (2, 3)]\nE   assert [(1, 3), (1, 2), (2, 1)] == [(1, 2), (1, 3), (2, 3)]\nE     \nE     At index 0 diff: (1, 3) != (1, 2)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_1_to_2_exact_sequence",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_height_two_1_to_2_exact_sequence\n    assert hanoi(2, 1, 2) == [(1, 3), (1, 2), (3, 2)]\nE   assert [(1, 2), (1, 3), (3, 1)] == [(1, 3), (1, 2), (3, 2)]\nE     \nE     At index 0 diff: (1, 2) != (1, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_two_3_to_1_exact_sequence",
+        "outcome": "failed",
+        "message": "test_generated.py:84: in test_height_two_3_to_1_exact_sequence\n    assert hanoi(2, 3, 1) == [(3, 2), (3, 1), (2, 1)]\nE   assert [(3, 1), (3, 2), (2, 3)] == [(3, 2), (3, 1), (2, 1)]\nE     \nE     At index 0 diff: (3, 1) != (3, 2)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_height_three_default_exact_sequence",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_height_three_default_exact_sequence\n    assert hanoi(3) == [\nE   assert [(1, 2), (1, ..., (2, 1), ...] == [(1, 3), (1, ..., (2, 3), ...]\nE     \nE     At index 0 diff: (1, 2) != (1, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_move_count_is_optimal[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_move_count_is_optimal_for_all_peg_pairs[8-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[0-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[1-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[2-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[3-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[4-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[5-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[6-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_moves_are_legal_and_solve_puzzle[7-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_moves_are_legal_and_solve_puzzle\n    simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_default_moves_are_legal_and_solve_puzzle[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_default_moves_are_legal_and_solve_puzzle\n    simulate(height, 1, 3, hanoi(height))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[1-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [] == [1]\nE     \nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[2-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:38: in simulate\n    assert pegs[end] == list(range(height, 0, -1))\nE   assert [1] == [2, 1]\nE     \nE     At index 0 diff: 1 != 2\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[3-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[4-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[5-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[6-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (1, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 3) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (2, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 2) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_disk_moves_expected_number_of_times[7-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_each_disk_moves_expected_number_of_times\n    disks = simulate(height, start, end, hanoi(height, start, end))\ntest_generated.py:30: in simulate\n    assert pegs[b][-1] > disk, (\nE   AssertionError: step (3, 1) places disk 2 on smaller disk 1\nE   assert 1 > 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[1-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 3 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:146: in test_first_move_leaves_start_and_last_move_enters_end\n    assert moves[-1][1] == end\nE   assert 1 == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[0-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[1-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[3-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[4-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[5-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-3-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_peg_relabelling_of_default_solution[6-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_default_arguments_match_explicit_1_and_3[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_of_int_pairs[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_list_is_not_shared_between_calls",
+        "outcome": "failed",
+        "message": "test_generated.py:192: in test_returned_list_is_not_shared_between_calls\n    assert hanoi(3) == [\nE   assert [(1, 2), (1, ..., (2, 1), ...] == [(1, 3), (1, ..., (2, 3), ...]\nE     \nE     At index 0 diff: (1, 2) != (1, 3)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_step_is_outside_pegs_one_to_three[12]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 6.563000000009197,
+    "sandbox_error": null,
+    "log_tail": "ters_end[2-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[2-3-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-1-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[3-3-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-1-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[4-3-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-1-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[5-3-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-1-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[6-3-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-2]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-1-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-2-3]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-1]\nFAILED test_generated.py::test_first_move_leaves_start_and_last_move_enters_end[7-3-2]\nFAILED test_generated.py::test_returned_list_is_not_shared_between_calls - as...\n146 failed, 113 passed in 4.69s\n"
+  }
+}

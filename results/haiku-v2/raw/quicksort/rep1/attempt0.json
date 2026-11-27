@@ -1,0 +1,1075 @@
+{
+  "prompt": "Write a pytest test file for the Python module `quicksort`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from quicksort import quicksort`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nQuickSort\n\n\nInput:\n    arr: A list of ints\n\nOutput:\n    The elements of arr in sorted order\n\n## Source of `quicksort.py` (line numbers for reference)\n   1 | \n   2 | def quicksort(arr):\n   3 |     if not arr:\n   4 |         return []\n   5 | \n   6 |     pivot = arr[0]\n   7 |     lesser = quicksort([x for x in arr[1:] if x < pivot])\n   8 |     greater = quicksort([x for x in arr[1:] if x >= pivot])\n   9 |     return lesser + [pivot] + greater\n  10 |\n\n## Static analysis\n- def quicksort(arr) (lines 2-9): 3 branch point(s); 2 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\nfrom collections import Counter\n\nimport pytest\n\nfrom quicksort import quicksort\n\n\n# --- Known-answer cases -----------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, expected\",\n    [\n        ([], []),\n        ([0], [0]),\n        ([5], [5]),\n        ([1, 2], [1, 2]),\n        ([2, 1], [1, 2]),\n        ([3, 1, 2], [1, 2, 3]),\n        ([1, 2, 3], [1, 2, 3]),\n        ([3, 2, 1], [1, 2, 3]),\n        ([2, 2], [2, 2]),\n        ([1, 1, 1, 1], [1, 1, 1, 1]),\n        ([2, 1, 2, 1], [1, 1, 2, 2]),\n        ([5, 3, 5, 1, 5], [1, 3, 5, 5, 5]),\n        ([-1, -2, -3], [-3, -2, -1]),\n        ([-1, 0, 1], [-1, 0, 1]),\n        ([0, 0, 0], [0, 0, 0]),\n        ([10, 9, 8, 7, 6, 5, 4, 3, 2, 1], list(range(1, 11))),\n        ([1, 10, 2, 20, 3, 30], [1, 2, 3, 10, 20, 30]),\n        ([100, -100, 0], [-100, 0, 100]),\n        ([2**63, -(2**63), 0], [-(2**63), 0, 2**63]),\n        ([10**30, -(10**30), 1], [-(10**30), 1, 10**30]),\n        ([True, False, True], [False, True, True]),\n    ],\n)\ndef test_sorts_known_cases(arr, expected):\n    assert quicksort(arr) == expected\n\n\n# --- Pivot and partition boundary behaviour ---------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, expected\",\n    [\n        ([2, 1, 3], [1, 2, 3]),        # pivot is middle value\n        ([1, 3, 2], [1, 2, 3]),        # pivot is smallest\n        ([3, 1, 2, 3], [1, 2, 3, 3]),  # pivot duplicated in tail\n        ([3, 3, 1], [1, 3, 3]),        # duplicate of pivot in greater side\n        ([1, 3, 3], [1, 3, 3]),\n        ([2, 2, 1], [1, 2, 2]),        # duplicates equal to pivot\n        ([5, 5, 5, 1], [1, 5, 5, 5]),\n        ([1, 5, 5, 5], [1, 5, 5, 5]),\n    ],\n)\ndef test_pivot_and_duplicate_boundaries(arr, expected):\n    assert quicksort(arr) == expected\n\n\ndef test_all_equal_elements_are_not_dropped():\n    arr = [7] * 50\n    result = quicksort(arr)\n    assert result == [7] * 50\n    assert len(result) == 50\n\n\ndef test_two_element_both_orders():\n    assert quicksort([9, 4]) == [4, 9]\n    assert quicksort([4, 9]) == [4, 9]\n\n\n# --- Structural properties --------------------------------------------------\n\ndef test_empty_input_returns_empty_list_type():\n    result = quicksort([])\n    assert result == []\n    assert isinstance(result, list)\n\n\ndef test_returns_list_for_tuple_input():\n    result = quicksort((3, 1, 2))\n    assert result == [1, 2, 3]\n    assert isinstance(result, list)\n\n\ndef test_does_not_mutate_input():\n    arr = [4, 2, 5, 1, 3]\n    snapshot = list(arr)\n    quicksort(arr)\n    assert arr == snapshot\n\n\ndef test_returns_new_list_object_for_nonempty_input():\n    arr = [2, 1]\n    result = quicksort(arr)\n    assert result is not arr\n    assert result == [1, 2]\n\n\ndef test_returns_new_list_object_for_empty_input():\n    arr = []\n    result = quicksort(arr)\n    assert result is not arr\n\n\ndef test_already_sorted_input_is_unchanged_in_value():\n    arr = [1, 2, 3, 4, 5]\n    assert quicksort(arr) == arr\n\n\ndef test_idempotent():\n    arr = [9, -3, 4, 4, 0, 7, -3]\n    once = quicksort(arr)\n    assert quicksort(once) == once\n\n\ndef test_length_preserved():\n    arr = [5, 1, 4, 1, 5, 9, 2, 6]\n    assert len(quicksort(arr)) == len(arr)\n\n\ndef test_multiset_preserved():\n    arr = [5, 1, 4, 1, 5, 9, 2, 6, -1, 0]\n    assert Counter(quicksort(arr)) == Counter(arr)\n\n\ndef test_min_and_max_at_ends():\n    arr = [4, 8, -2, 15, 0, 3]\n    result = quicksort(arr)\n    assert result[0] == min(arr) == -2\n    assert result[-1] == max(arr) == 15\n\n\n# --- Exhaustive small inputs (catch off-by-one / partition bugs) ------------\n\n@pytest.mark.parametrize(\"n\", range(0, 7))\ndef test_all_permutations_of_distinct_values(n):\n    base = list(range(n))\n    for perm in itertools.permutations(base):\n        assert quicksort(list(perm)) == base, f\"failed on {perm}\"\n\n\n@pytest.mark.parametrize(\"n\", range(0, 5))\ndef test_all_inputs_with_duplicates(n):\n    values = [0, 1, 2]\n    for combo in itertools.product(values, repeat=n):\n        arr = list(combo)\n        assert quicksort(arr) == sorted(arr), f\"failed on {arr}\"\n\n\n# --- Seeded randomized comparison against the oracle ------------------------\n\n@pytest.mark.parametrize(\"seed\", [1, 2, 3, 42, 1234])\n@pytest.mark.parametrize(\"size\", [0, 1, 2, 10, 50, 150])\ndef test_matches_sorted_on_seeded_random_lists(seed, size):\n    rng = random.Random(seed)\n    arr = [rng.randint(-1000, 1000) for _ in range(size)]\n    assert quicksort(arr) == sorted(arr)\n\n\n@pytest.mark.parametrize(\"seed\", [7, 8, 9])\ndef test_matches_sorted_with_heavy_duplicates(seed):\n    rng = random.Random(seed)\n    arr = [rng.randint(0, 3) for _ in range(200)]\n    assert quicksort(arr) == sorted(arr)\n\n\n@pytest.mark.parametrize(\"seed\", [11, 12])\ndef test_matches_sorted_on_larger_seeded_list(seed):\n    rng = random.Random(seed)\n    arr = [rng.randint(-10**6, 10**6) for _ in range(400)]\n    assert quicksort(arr) == sorted(arr)\n\n\n# --- Ordered and reversed inputs (worst-case pivot patterns) ----------------\n\n@pytest.mark.parametrize(\"size\", [10, 100, 300])\ndef test_ascending_input(size):\n    arr = list(range(size))\n    assert quicksort(arr) == arr\n\n\n@pytest.mark.parametrize(\"size\", [10, 100, 300])\ndef test_descending_input(size):\n    arr = list(range(size, 0, -1))\n    assert quicksort(arr) == list(range(1, size + 1))\n\n\n@pytest.mark.parametrize(\"size\", [10, 100])\ndef test_organ_pipe_input(size):\n    half = list(range(size))\n    arr = half + half[::-1]\n    assert quicksort(arr) == sorted(arr)\n\n\n# --- Error conditions -------------------------------------------------------\n\ndef test_non_iterable_int_raises_type_error():\n    with pytest.raises(TypeError):\n        quicksort(5)\n\n\ndef test_mixed_types_raise_type_error_pivot_first():\n    with pytest.raises(TypeError):\n        quicksort([1, \"a\"])\n\n\ndef test_mixed_types_raise_type_error_pivot_str():\n    with pytest.raises(TypeError):\n        quicksort([\"a\", 1])\n\n\ndef test_mixed_types_deep_in_list_raise_type_error():\n    with pytest.raises(TypeError):\n        quicksort([3, 1, 2, \"x\", 5])\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1155,
+    "output_tokens": 5308,
+    "cost_usd": 0.0027436300000000004,
+    "duration_seconds": 24.702999999994063,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_sorts_known_cases",
+      "test_pivot_and_duplicate_boundaries",
+      "test_all_equal_elements_are_not_dropped",
+      "test_two_element_both_orders",
+      "test_empty_input_returns_empty_list_type",
+      "test_returns_list_for_tuple_input",
+      "test_does_not_mutate_input",
+      "test_returns_new_list_object_for_nonempty_input",
+      "test_returns_new_list_object_for_empty_input",
+      "test_already_sorted_input_is_unchanged_in_value",
+      "test_idempotent",
+      "test_length_preserved",
+      "test_multiset_preserved",
+      "test_min_and_max_at_ends",
+      "test_all_permutations_of_distinct_values",
+      "test_all_inputs_with_duplicates",
+      "test_matches_sorted_on_seeded_random_lists",
+      "test_matches_sorted_with_heavy_duplicates",
+      "test_matches_sorted_on_larger_seeded_list",
+      "test_ascending_input",
+      "test_descending_input",
+      "test_organ_pipe_input",
+      "test_non_iterable_int_raises_type_error",
+      "test_mixed_types_raise_type_error_pivot_first",
+      "test_mixed_types_raise_type_error_pivot_str",
+      "test_mixed_types_deep_in_list_raise_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr8-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr9-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr10-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr11-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr12-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr13-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr14-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr15-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr16-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr17-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr18-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr19-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr20-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_are_not_dropped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_element_both_orders",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list_type",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_for_tuple_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object_for_nonempty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object_for_empty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_already_sorted_input_is_unchanged_in_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_idempotent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiset_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_min_and_max_at_ends",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_larger_seeded_list[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_larger_seeded_list[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_organ_pipe_input[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_organ_pipe_input[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_int_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_raise_type_error_pivot_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_raise_type_error_pivot_str",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_deep_in_list_raise_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.937999999994645,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 72%]\n............................                                             [100%]\n100 passed in 0.25s\n"
+  },
+  "coverage": {
+    "num_statements": 8,
+    "covered_lines": 8,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr8-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [2] == [2, 2]\nE     \nE     Right contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr9-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [1] == [1, 1, 1, 1]\nE     \nE     Right contains 3 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr10-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [1, 2] == [1, 1, 2, 2]\nE     \nE     At index 1 diff: 2 != 1\nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr11-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [1, 3, 5] == [1, 3, 5, 5, 5]\nE     \nE     Right contains 2 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr12-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr13-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr14-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [0] == [0, 0, 0]\nE     \nE     Right contains 2 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr15-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr16-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr17-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr18-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr19-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sorts_known_cases[arr20-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:39: in test_sorts_known_cases\n    assert quicksort(arr) == expected\nE   assert [False, True] == [False, True, True]\nE     \nE     Right contains one more item: True\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 2, 3] == [1, 2, 3, 3]\nE     \nE     Right contains one more item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 3] == [1, 3, 3]\nE     \nE     Right contains one more item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 3] == [1, 3, 3]\nE     \nE     Right contains one more item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 2] == [1, 2, 2]\nE     \nE     Right contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 5] == [1, 5, 5, 5]\nE     \nE     Right contains 2 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_duplicate_boundaries[arr7-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_pivot_and_duplicate_boundaries\n    assert quicksort(arr) == expected\nE   assert [1, 5] == [1, 5, 5, 5]\nE     \nE     Right contains 2 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_elements_are_not_dropped",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_all_equal_elements_are_not_dropped\n    assert result == [7] * 50\nE   assert [7] == [7, 7, 7, 7, 7, 7, ...]\nE     \nE     Right contains 49 more items, first extra item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_element_both_orders",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_empty_list_type",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list_for_tuple_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object_for_nonempty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list_object_for_empty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_already_sorted_input_is_unchanged_in_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_idempotent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:120: in test_length_preserved\n    assert len(quicksort(arr)) == len(arr)\nE   assert 6 == 8\nE    +  where 6 = len([1, 2, 4, 5, 6, 9])\nE    +    where [1, 2, 4, 5, 6, 9] = quicksort([5, 1, 4, 1, 5, 9, ...])\nE    +  and   8 = len([5, 1, 4, 1, 5, 9, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiset_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:125: in test_multiset_preserved\n    assert Counter(quicksort(arr)) == Counter(arr)\nE   assert Counter({-1: ..., 6: 1, 9: 1}) == Counter({5: 2... -1: 1, 0: 1})\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {1: 1} != {1: 2}\nE     {5: 1} != {5: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_min_and_max_at_ends",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_permutations_of_distinct_values[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:149: in test_all_inputs_with_duplicates\n    assert quicksort(arr) == sorted(arr), f\"failed on {arr}\"\nE   AssertionError: failed on [0, 0]\nE   assert [0] == [0, 0]\nE     \nE     Right contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:149: in test_all_inputs_with_duplicates\n    assert quicksort(arr) == sorted(arr), f\"failed on {arr}\"\nE   AssertionError: failed on [0, 0, 0]\nE   assert [0] == [0, 0, 0]\nE     \nE     Right contains 2 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_inputs_with_duplicates[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:149: in test_all_inputs_with_duplicates\n    assert quicksort(arr) == sorted(arr), f\"failed on {arr}\"\nE   AssertionError: failed on [0, 0, 0, 0]\nE   assert [0] == [0, 0, 0, 0]\nE     \nE     Right contains 3 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[0-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[1-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[2-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[10-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-944, -927, ...13, -676, ...] == [-944, -927, ...27, -813, ...]\nE     \nE     At index 2 diff: -885 != -927\nE     Right contains one more item: 957\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-42]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-987, -949, ...35, -822, ...] == [-987, -949, ...35, -822, ...]\nE     \nE     At index 21 diff: -304 != -431\nE     Right contains 2 more items, first extra item: 827\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[50-1234]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-996, -982, ...48, -942, ...] == [-996, -982, ...48, -942, ...]\nE     \nE     At index 49 diff: -173 != -195\nE     Right contains 8 more items, first extra item: 923\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-952, -944, ...27, -813, ...] == [-952, -944, ...85, -827, ...]\nE     \nE     At index 3 diff: -885 != -927\nE     Right contains 9 more items, first extra item: 908\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-974, -969, ...37, -927, ...] == [-974, -969, ...37, -927, ...]\nE     \nE     At index 21 diff: -690 != -692\nE     Right contains 7 more items, first extra item: 896\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-42]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-987, -949, ...35, -912, ...] == [-987, -949, ...35, -935, ...]\nE     \nE     At index 5 diff: -912 != -935\nE     Right contains 8 more items, first extra item: 827\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1234]",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_matches_sorted_on_seeded_random_lists\n    assert quicksort(arr) == sorted(arr)\nE   assert [-989, -985, ...65, -961, ...] == [-989, -985, ...65, -961, ...]\nE     \nE     At index 35 diff: -665 != -684\nE     Right contains one more item: 979\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_matches_sorted_with_heavy_duplicates\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3] == [0, 0, 0, 0, 0, 0, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 196 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_matches_sorted_with_heavy_duplicates\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3] == [0, 0, 0, 0, 0, 0, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 196 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_with_heavy_duplicates[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_matches_sorted_with_heavy_duplicates\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3] == [0, 0, 0, 0, 0, 0, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 196 more items, first extra item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_larger_seeded_list[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_sorted_on_larger_seeded_list[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_ascending_input[300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_descending_input[300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_organ_pipe_input[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_organ_pipe_input\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3, 4, 5, ...] == [0, 0, 1, 1, 2, 2, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 10 more items, first extra item: 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_organ_pipe_input[100]",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_organ_pipe_input\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3, 4, 5, ...] == [0, 0, 1, 1, 2, 2, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 100 more items, first extra item: 50\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_int_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_raise_type_error_pivot_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_raise_type_error_pivot_str",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_types_deep_in_list_raise_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.2660000000032596,
+    "sandbox_error": null,
+    "log_tail": ", 4, 5, ...] == [0, 0, 1, 1, 2, 2, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 10 more items, first extra item: 5\nE     Use -v to get more diff\n__________________________ test_organ_pipe_input[100] __________________________\ntest_generated.py:194: in test_organ_pipe_input\n    assert quicksort(arr) == sorted(arr)\nE   assert [0, 1, 2, 3, 4, 5, ...] == [0, 0, 1, 1, 2, 2, ...]\nE     \nE     At index 1 diff: 1 != 0\nE     Right contains 100 more items, first extra item: 50\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_sorts_known_cases[arr8-expected8] - assert [2]...\nFAILED test_generated.py::test_sorts_known_cases[arr9-expected9] - assert [1]...\nFAILED test_generated.py::test_sorts_known_cases[arr10-expected10] - assert [...\nFAILED test_generated.py::test_sorts_known_cases[arr11-expected11] - assert [...\nFAILED test_generated.py::test_sorts_known_cases[arr14-expected14] - assert [...\nFAILED test_generated.py::test_sorts_known_cases[arr20-expected20] - assert [...\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr2-expected2]\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr3-expected3]\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr4-expected4]\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr5-expected5]\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr6-expected6]\nFAILED test_generated.py::test_pivot_and_duplicate_boundaries[arr7-expected7]\nFAILED test_generated.py::test_all_equal_elements_are_not_dropped - assert [7...\nFAILED test_generated.py::test_length_preserved - assert 6 == 8\nFAILED test_generated.py::test_multiset_preserved - assert Counter({-1: ..., ...\nFAILED test_generated.py::test_all_inputs_with_duplicates[2] - AssertionError...\nFAILED test_generated.py::test_all_inputs_with_duplicates[3] - AssertionError...\nFAILED test_generated.py::test_all_inputs_with_duplicates[4] - AssertionError...\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[50-2] - ...\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[50-42]\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1]\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[150-2]\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[150-3]\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[150-42]\nFAILED test_generated.py::test_matches_sorted_on_seeded_random_lists[150-1234]\nFAILED test_generated.py::test_matches_sorted_with_heavy_duplicates[7] - asse...\nFAILED test_generated.py::test_matches_sorted_with_heavy_duplicates[8] - asse...\nFAILED test_generated.py::test_matches_sorted_with_heavy_duplicates[9] - asse...\nFAILED test_generated.py::test_organ_pipe_input[10] - assert [0, 1, 2, 3, 4, ...\nFAILED test_generated.py::test_organ_pipe_input[100] - assert [0, 1, 2, 3, 4,...\n30 failed, 70 passed in 0.60s\n"
+  }
+}

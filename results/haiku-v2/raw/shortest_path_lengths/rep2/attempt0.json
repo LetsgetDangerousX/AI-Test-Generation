@@ -1,0 +1,432 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_lengths`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_lengths import shortest_path_lengths`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nAll Shortest Paths\nfloyd-warshall\n\nFloyd-Warshall algorithm implementation.\n\nCalculates the length of the shortest path connecting every ordered pair of nodes in a directed graph.\n\n\n\nInput:\n    n: The number of nodes in the graph. The nodes are assumed to have ids 0..n-1\n    length_by_edge: A dict containing edge length keyed by an ordered pair of node ids\n\nPrecondition:\n    There are no negative-length cycles in the input graph\n\nOutput:\n    A dict containing shortest path length keyed by an ordered pair of node ids\n\n## Source of `shortest_path_lengths.py` (line numbers for reference)\n   1 | \n   2 | from collections import defaultdict\n   3 | \n   4 | def shortest_path_lengths(n, length_by_edge):\n   5 |     length_by_path = defaultdict(lambda: float('inf'))\n   6 |     length_by_path.update({(i, i): 0 for i in range(n)})\n   7 |     length_by_path.update(length_by_edge)\n   8 | \n   9 |     for k in range(n):\n  10 |         for i in range(n):\n  11 |             for j in range(n):\n  12 |                 length_by_path[i, j] = min(\n  13 |                     length_by_path[i, j],\n  14 |                     length_by_path[i, k] + length_by_path[k, j]\n  15 |                 )\n  16 | \n  17 |     return length_by_path\n  18 |\n\n## Static analysis\n- def shortest_path_lengths(n, length_by_edge) (lines 4-17): 0 branch point(s); 4 loop(s)",
+  "response": {
+    "text": "```python\nimport heapq\nimport random\n\nimport pytest\n\nfrom shortest_path_lengths import shortest_path_lengths\n\nINF = float(\"inf\")\n\n\ndef expected_matrix(n, finite):\n    \"\"\"Build the full expected result: 0 on the diagonal, inf elsewhere,\n    then overridden by the finite shortest-path lengths given in `finite`.\"\"\"\n    expected = {(i, j): (0 if i == j else INF) for i in range(n) for j in range(n)}\n    expected.update(finite)\n    return expected\n\n\ndef reference_all_pairs(n, edges):\n    \"\"\"Independent reference: Dijkstra from each source. Only valid for\n    non-negative edge weights and edges without self-loops.\"\"\"\n    adjacency = [[] for _ in range(n)]\n    for (u, v), w in edges.items():\n        adjacency[u].append((v, w))\n\n    result = {}\n    for source in range(n):\n        dist = [INF] * n\n        dist[source] = 0\n        heap = [(0, source)]\n        while heap:\n            d, u = heapq.heappop(heap)\n            if d > dist[u]:\n                continue\n            for v, w in adjacency[u]:\n                nd = d + w\n                if nd < dist[v]:\n                    dist[v] = nd\n                    heapq.heappush(heap, (nd, v))\n        for target in range(n):\n            result[(source, target)] = dist[target]\n    return result\n\n\n# ---------- empty and trivial graphs ----------\n\ndef test_zero_nodes_returns_empty_result():\n    assert dict(shortest_path_lengths(0, {})) == {}\n\n\ndef test_single_node_no_edges_has_zero_diagonal():\n    assert dict(shortest_path_lengths(1, {})) == {(0, 0): 0}\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5])\ndef test_no_edges_only_diagonal_is_zero(n):\n    result = dict(shortest_path_lengths(n, {}))\n    assert result == expected_matrix(n, {})\n\n\n# ---------- basic directed paths ----------\n\ndef test_single_edge_is_directed():\n    result = dict(shortest_path_lengths(2, {(0, 1): 5}))\n    assert result == {(0, 0): 0, (0, 1): 5, (1, 0): INF, (1, 1): 0}\n\n\ndef test_two_hop_path_sums_weights():\n    result = dict(shortest_path_lengths(3, {(0, 1): 1, (1, 2): 2}))\n    assert result[(0, 2)] == 3\n    assert result[(2, 0)] == INF\n    assert result == expected_matrix(3, {(0, 1): 1, (1, 2): 2, (0, 2): 3})\n\n\n@pytest.mark.parametrize(\n    \"direct, detour_a, detour_b, expected\",\n    [\n        (10, 1, 2, 3),   # detour shorter than direct edge\n        (2, 1, 2, 2),    # direct edge equals detour length\n        (1, 5, 5, 1),    # direct edge shorter than detour\n    ],\n)\ndef test_direct_edge_versus_detour(direct, detour_a, detour_b, expected):\n    edges = {(0, 2): direct, (0, 1): detour_a, (1, 2): detour_b}\n    result = dict(shortest_path_lengths(3, edges))\n    assert result[(0, 2)] == expected\n\n\ndef test_multiple_paths_of_equal_length():\n    edges = {(0, 1): 1, (1, 3): 1, (0, 2): 1, (2, 3): 1}\n    result = dict(shortest_path_lengths(4, edges))\n    assert result[(0, 3)] == 2\n\n\n@pytest.mark.parametrize(\n    \"edges, source, target, expected\",\n    [\n        # high-index intermediate node is cheapest\n        ({(0, 3): 10, (3, 1): 1, (0, 1): 20}, 0, 1, 11),\n        # middle-index intermediate node\n        ({(0, 1): 9, (1, 2): 9, (0, 2): 100}, 0, 2, 18),\n        # two intermediates, path goes through node 2 then node 1\n        ({(0, 2): 1, (2, 1): 1, (0, 1): 5}, 0, 1, 2),\n    ],\n)\ndef test_intermediate_node_order_does_not_matter(edges, source, target, expected):\n    n = 1 + max(max(u, v) for (u, v) in edges)\n    result = dict(shortest_path_lengths(n, edges))\n    assert result[(source, target)] == expected\n\n\n# ---------- negative weights (no negative cycles) ----------\n\ndef test_negative_edge_in_dag():\n    result = dict(shortest_path_lengths(3, {(0, 1): 2, (1, 2): -5}))\n    assert result[(0, 2)] == -3\n    assert result[(1, 2)] == -5\n    assert result[(2, 0)] == INF\n\n\ndef test_negative_edge_beats_direct_edge():\n    edges = {(0, 1): 4, (1, 2): -3, (0, 2): 2}\n    result = dict(shortest_path_lengths(3, edges))\n    assert result[(0, 2)] == 1\n    assert result[(0, 1)] == 4\n    assert result[(1, 2)] == -3\n\n\ndef test_negative_edges_with_cycle_but_no_negative_cycle():\n    # 0->1->2->0 has total weight 1 + (-2) + 2 = 1 > 0, so no negative cycle.\n    edges = {(0, 1): 1, (1, 2): -2, (2, 0): 2}\n    result = dict(shortest_path_lengths(3, edges))\n    assert result[(0, 2)] == -1\n    assert result[(1, 0)] == 0\n    assert result[(2, 1)] == 3\n\n\n# ---------- numeric types and special values ----------\n\ndef test_float_weights_are_summed_exactly():\n    result = dict(shortest_path_lengths(3, {(0, 1): 0.5, (1, 2): 0.25}))\n    assert result[(0, 2)] == 0.75\n\n\ndef test_zero_weight_edges_in_both_directions():\n    result = dict(shortest_path_lengths(2, {(0, 1): 0, (1, 0): 0}))\n    assert result == {(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0}\n\n\ndef test_unreachable_pairs_are_infinite():\n    result = dict(shortest_path_lengths(3, {(0, 1): 7}))\n    assert result[(1, 0)] == INF\n    assert result[(2, 0)] == INF\n    assert result[(0, 2)] == INF\n\n\ndef test_unreachable_stays_infinite_with_negative_edges_elsewhere():\n    result = dict(shortest_path_lengths(4, {(0, 1): -2, (2, 3): -4}))\n    assert result[(0, 1)] == -2\n    assert result[(2, 3)] == -4\n    assert result[(0, 3)] == INF\n    assert result[(3, 2)] == INF\n\n\n# ---------- structural cases ----------\n\ndef test_directed_cycle_distances():\n    edges = {(0, 1): 1, (1, 2): 1, (2, 0): 1}\n    result = dict(shortest_path_lengths(3, edges))\n    assert result == expected_matrix(\n        3,\n        {\n            (0, 1): 1, (0, 2): 2,\n            (1, 0): 2, (1, 2): 1,\n            (2, 0): 1, (2, 1): 2,\n        },\n    )\n\n\ndef test_disconnected_components_are_independent():\n    edges = {(0, 1): 3, (2, 3): 4}\n    result = dict(shortest_path_lengths(4, edges))\n    assert result == expected_matrix(4, {(0, 1): 3, (2, 3): 4})\n\n\ndef test_long_chain_accumulates_all_weights():\n    n = 10\n    edges = {(i, i + 1): i + 1 for i in range(n - 1)}\n    result = dict(shortest_path_lengths(n, edges))\n    for i in range(n):\n        running = 0\n        for j in range(i + 1, n):\n            running += j  # weight of edge (j-1, j) is j\n            assert result[(i, j)] == running\n        assert result[(i, i)] == 0\n\n\ndef test_output_contains_exactly_n_squared_pairs():\n    n = 4\n    edges = {(0, 1): 1, (2, 3): 2, (3, 0): 5}\n    result = dict(shortest_path_lengths(n, edges))\n    assert len(result) == n * n\n    assert set(result) == {(i, j) for i in range(n) for j in range(n)}\n\n\ndef test_input_edge_dict_is_not_mutated():\n    edges = {(0, 1): 2, (1, 2): 3}\n    snapshot = dict(edges)\n    shortest_path_lengths(3, edges)\n    assert edges == snapshot\n\n\ndef test_repeated_calls_are_independent():\n    edges = {(0, 1): 1, (1, 2): 1}\n    first = dict(shortest_path_lengths(3, edges))\n    second = dict(shortest_path_lengths(3, edges))\n    assert first == second\n\n\n# ---------- randomized cross-check against Dijkstra (fixed seeds) ----------\n\n@pytest.mark.parametrize(\"seed\", [0, 1, 2, 3, 4])\ndef test_matches_dijkstra_on_random_nonnegative_graphs(seed):\n    rng = random.Random(seed)\n    n = 7\n    edges = {}\n    for i in range(n):\n        for j in range(n):\n            if i != j and rng.random() < 0.4:\n                edges[(i, j)] = rng.randint(1, 20)\n\n    result = dict(shortest_path_lengths(n, edges))\n    assert result == reference_all_pairs(n, edges)\n\n\n# ---------- error conditions ----------\n\n@pytest.mark.parametrize(\"bad_n\", [2.5, \"3\", None])\ndef test_non_integer_node_count_raises_type_error(bad_n):\n    with pytest.raises(TypeError):\n        shortest_path_lengths(bad_n, {})\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1460,
+    "output_tokens": 7161,
+    "cost_usd": 0.0038723,
+    "duration_seconds": 30.360000000000582,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_zero_nodes_returns_empty_result",
+      "test_single_node_no_edges_has_zero_diagonal",
+      "test_no_edges_only_diagonal_is_zero",
+      "test_single_edge_is_directed",
+      "test_two_hop_path_sums_weights",
+      "test_direct_edge_versus_detour",
+      "test_multiple_paths_of_equal_length",
+      "test_intermediate_node_order_does_not_matter",
+      "test_negative_edge_in_dag",
+      "test_negative_edge_beats_direct_edge",
+      "test_negative_edges_with_cycle_but_no_negative_cycle",
+      "test_float_weights_are_summed_exactly",
+      "test_zero_weight_edges_in_both_directions",
+      "test_unreachable_pairs_are_infinite",
+      "test_unreachable_stays_infinite_with_negative_edges_elsewhere",
+      "test_directed_cycle_distances",
+      "test_disconnected_components_are_independent",
+      "test_long_chain_accumulates_all_weights",
+      "test_output_contains_exactly_n_squared_pairs",
+      "test_input_edge_dict_is_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_matches_dijkstra_on_random_nonnegative_graphs",
+      "test_non_integer_node_count_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_returns_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_no_edges_has_zero_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_hop_path_sums_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[10-1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[2-1-2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[1-5-5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_paths_of_equal_length",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges0-0-1-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges1-0-2-18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges2-0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_in_dag",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edges_with_cycle_but_no_negative_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_are_summed_exactly",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_edges_in_both_directions",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_pairs_are_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_stays_infinite_with_negative_edges_elsewhere",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_directed_cycle_distances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_accumulates_all_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_contains_exactly_n_squared_pairs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_edge_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[2.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[None]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.2960000000020955,
+    "sandbox_error": null,
+    "log_tail": "....................................                                     [100%]\n36 passed in 0.08s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_returns_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node_no_edges_has_zero_diagonal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_only_diagonal_is_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_directed",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_single_edge_is_directed\n    assert result == {(0, 0): 0, (0, 1): 5, (1, 0): INF, (1, 1): 0}\nE   assert {(0, 0): 0, (... 5, (1, 1): 0} == {(0, 0): 0, (...nf, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 5} != {(1, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_hop_path_sums_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:70: in test_two_hop_path_sums_weights\n    assert result[(0, 2)] == 3\nE   assert inf == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[10-1-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_direct_edge_versus_detour\n    assert result[(0, 2)] == expected\nE   assert 10 == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[2-1-2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_versus_detour[1-5-5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_paths_of_equal_length",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_multiple_paths_of_equal_length\n    assert result[(0, 3)] == 2\nE   assert inf == 2"
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges0-0-1-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges1-0-2-18]",
+        "outcome": "failed",
+        "message": "test_generated.py:109: in test_intermediate_node_order_does_not_matter\n    assert result[(source, target)] == expected\nE   assert 100 == 18"
+      },
+      {
+        "nodeid": "test_generated.py::test_intermediate_node_order_does_not_matter[edges2-0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_in_dag",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_negative_edge_in_dag\n    assert result[(0, 2)] == -3\nE   assert inf == -3"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:124: in test_negative_edge_beats_direct_edge\n    assert result[(0, 2)] == 1\nE   assert 2 == 1"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edges_with_cycle_but_no_negative_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:133: in test_negative_edges_with_cycle_but_no_negative_cycle\n    assert result[(0, 2)] == -1\nE   assert 2 == -1"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights_are_summed_exactly",
+        "outcome": "failed",
+        "message": "test_generated.py:142: in test_float_weights_are_summed_exactly\n    assert result[(0, 2)] == 0.75\nE   assert inf == 0.75"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_edges_in_both_directions",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_pairs_are_infinite",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_unreachable_pairs_are_infinite\n    assert result[(1, 0)] == INF\nE   assert 7 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_stays_infinite_with_negative_edges_elsewhere",
+        "outcome": "failed",
+        "message": "test_generated.py:162: in test_unreachable_stays_infinite_with_negative_edges_elsewhere\n    assert result[(3, 2)] == INF\nE   assert -4 == inf"
+      },
+      {
+        "nodeid": "test_generated.py::test_directed_cycle_distances",
+        "outcome": "failed",
+        "message": "test_generated.py:170: in test_directed_cycle_distances\n    assert result == expected_matrix(\nE   assert {(0, 0): 0, (...1, 0): 1, ...} == {(0, 0): 0, (...1, 0): 2, ...}\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 1} != {(1, 0): 2}\nE     {(0, 2): 1} != {(0, 2): 2}\nE     {(2, 1): 1} != {(2, 1): 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:183: in test_disconnected_components_are_independent\n    assert result == expected_matrix(4, {(0, 1): 3, (2, 3): 4})\nE   assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 14 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 3} != {(1, 0): inf}\nE     {(3, 2): 4} != {(3, 2): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_accumulates_all_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_long_chain_accumulates_all_weights\n    assert result[(i, j)] == running\nE   assert inf == 3"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_contains_exactly_n_squared_pairs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_edge_dict_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 16, ...} == {(0, 0): 0, (..., 3): 30, ...}\nE     \nE     Omitting 22 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 17} != {(4, 0): 45}\nE     {(4, 3): 7} != {(4, 3): 13}\nE     {(3, 1): 7} != {(3, 1): 25}\nE     {(5, 4): 24} != {(5, 4): 18}...\nE     \nE     ...Full output truncated (24 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 9, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 23 identical items, use -vv to show\nE     Differing items:\nE     {(3, 4): inf} != {(3, 4): 31}\nE     {(5, 4): inf} != {(5, 4): 26}\nE     {(5, 1): 8} != {(5, 1): 11}\nE     {(0, 2): 4} != {(0, 2): 11}...\nE     \nE     ...Full output truncated (23 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 27 identical items, use -vv to show\nE     Differing items:\nE     {(4, 3): 17} != {(4, 3): 9}\nE     {(3, 1): 31} != {(3, 1): 34}\nE     {(4, 6): inf} != {(4, 6): 10}\nE     {(5, 1): 29} != {(5, 1): 32}...\nE     \nE     ...Full output truncated (19 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (..., 3): 34, ...}\nE     \nE     Omitting 21 identical items, use -vv to show\nE     Differing items:\nE     {(3, 4): 16} != {(3, 4): inf}\nE     {(3, 1): 16} != {(3, 1): 19}\nE     {(5, 4): 33} != {(5, 4): inf}\nE     {(0, 2): 5} != {(0, 2): 20}...\nE     \nE     ...Full output truncated (25 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 13, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 23 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(3, 4): 18} != {(3, 4): 14}\nE     {(4, 3): 18} != {(4, 3): inf}\nE     {(3, 1): 8} != {(3, 1): 17}...\nE     \nE     ...Full output truncated (23 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[2.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_integer_node_count_raises_type_error[None]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 1.4530000000086147,
+    "sandbox_error": null,
+    "log_tail": "= {(3, 1): 34}\nE     {(4, 6): inf} != {(4, 6): 10}\nE     {(5, 1): 29} != {(5, 1): 32}...\nE     \nE     ...Full output truncated (19 lines hidden), use '-vv' to show\n____________ test_matches_dijkstra_on_random_nonnegative_graphs[3] _____________\ntest_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (..., 3): 34, ...}\nE     \nE     Omitting 21 identical items, use -vv to show\nE     Differing items:\nE     {(3, 4): 16} != {(3, 4): inf}\nE     {(3, 1): 16} != {(3, 1): 19}\nE     {(5, 4): 33} != {(5, 4): inf}\nE     {(0, 2): 5} != {(0, 2): 20}...\nE     \nE     ...Full output truncated (25 lines hidden), use '-vv' to show\n____________ test_matches_dijkstra_on_random_nonnegative_graphs[4] _____________\ntest_generated.py:233: in test_matches_dijkstra_on_random_nonnegative_graphs\n    assert result == reference_all_pairs(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 13, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 23 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(3, 4): 18} != {(3, 4): 14}\nE     {(4, 3): 18} != {(4, 3): inf}\nE     {(3, 1): 8} != {(3, 1): 17}...\nE     \nE     ...Full output truncated (23 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_edge_is_directed - assert {(0, 0): 0, (...\nFAILED test_generated.py::test_two_hop_path_sums_weights - assert inf == 3\nFAILED test_generated.py::test_direct_edge_versus_detour[10-1-2-3] - assert 1...\nFAILED test_generated.py::test_multiple_paths_of_equal_length - assert inf == 2\nFAILED test_generated.py::test_intermediate_node_order_does_not_matter[edges1-0-2-18]\nFAILED test_generated.py::test_negative_edge_in_dag - assert inf == -3\nFAILED test_generated.py::test_negative_edge_beats_direct_edge - assert 2 == 1\nFAILED test_generated.py::test_negative_edges_with_cycle_but_no_negative_cycle\nFAILED test_generated.py::test_float_weights_are_summed_exactly - assert inf ...\nFAILED test_generated.py::test_unreachable_pairs_are_infinite - assert 7 == inf\nFAILED test_generated.py::test_unreachable_stays_infinite_with_negative_edges_elsewhere\nFAILED test_generated.py::test_directed_cycle_distances - assert {(0, 0): 0, ...\nFAILED test_generated.py::test_disconnected_components_are_independent - asse...\nFAILED test_generated.py::test_long_chain_accumulates_all_weights - assert in...\nFAILED test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[0]\nFAILED test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[1]\nFAILED test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[2]\nFAILED test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[3]\nFAILED test_generated.py::test_matches_dijkstra_on_random_nonnegative_graphs[4]\n19 failed, 17 passed in 0.24s\n"
+  }
+}

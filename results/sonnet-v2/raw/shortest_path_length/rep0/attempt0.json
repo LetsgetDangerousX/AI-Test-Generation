@@ -1,0 +1,469 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_length`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_length import shortest_path_length, get, insert_or_update`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nShortest Path\n\ndijkstra\n\nImplements Dijkstra's algorithm for finding a shortest path between two nodes in a directed graph.\n\nInput:\n   length_by_edge: A dict with every directed graph edge's length keyed by its corresponding ordered pair of nodes\n   startnode: A node\n   goalnode: A node\n\nPrecondition:\n    all(length > 0 for length in length_by_edge.values())\n\nOutput:\n    The length of the shortest path from startnode to goalnode in the input graph\n\n## Source of `shortest_path_length.py` (line numbers for reference)\n   1 | from heapq import *\n   2 | \n   3 | def shortest_path_length(length_by_edge, startnode, goalnode):\n   4 |     unvisited_nodes = [] # FibHeap containing (node, distance) pairs\n   5 |     heappush(unvisited_nodes, (0, startnode))\n   6 |     visited_nodes = set()\n   7 | \n   8 |     while len(unvisited_nodes) > 0:\n   9 |         distance, node = heappop(unvisited_nodes)\n  10 |         if node is goalnode:\n  11 |             return distance\n  12 | \n  13 |         visited_nodes.add(node)\n  14 | \n  15 |         for nextnode in node.successors:\n  16 |             if nextnode in visited_nodes:\n  17 |                 continue\n  18 | \n  19 |             insert_or_update(unvisited_nodes,\n  20 |                 (min(\n  21 |                     get(unvisited_nodes, nextnode) or float('inf'),\n  22 |                     distance + length_by_edge[node, nextnode]\n  23 |                 ),\n  24 |                 nextnode)\n  25 |             )\n  26 | \n  27 |     return float('inf')\n  28 | \n  29 | \n  30 | def get(node_heap, wanted_node):\n  31 |     for dist, node in node_heap:\n  32 |         if node == wanted_node:\n  33 |             return dist\n  34 |     return 0\n  35 | \n  36 | def insert_or_update(node_heap, dist_node):\n  37 |     dist, node = dist_node\n  38 |     for i, tpl in enumerate(node_heap):\n  39 |         a, b = tpl\n  40 |         if b == node:\n  41 |             node_heap[i] = dist_node #heapq retains sorted property\n  42 |             return None\n  43 | \n  44 |     heappush(node_heap, dist_node)\n  45 |     return None\n  46 |\n\n## Static analysis\n- def shortest_path_length(length_by_edge, startnode, goalnode) (lines 3-27): 3 branch point(s); 2 loop(s)\n- def get(node_heap, wanted_node) (lines 30-34): 1 branch point(s); 1 loop(s)\n- def insert_or_update(node_heap, dist_node) (lines 36-45): 1 branch point(s); 1 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport heapq\n\nimport pytest\n\nfrom node import Node\nfrom shortest_path_length import shortest_path_length, get, insert_or_update\n\n\nclass OrderedNode(Node):\n    \"\"\"Node that can break ties inside the heap.\"\"\"\n\n    def __lt__(self, other):\n        return self.value < other.value\n\n\ndef build_graph(names, edges):\n    nodes = {name: OrderedNode(name, successors=[]) for name in names}\n    length_by_edge = {}\n    for source, target, length in edges:\n        nodes[source].successors.append(nodes[target])\n        length_by_edge[nodes[source], nodes[target]] = length\n    return nodes, length_by_edge\n\n\ndef distance_between(names, edges, start, goal):\n    nodes, lengths = build_graph(names, edges)\n    return shortest_path_length(lengths, nodes[start], nodes[goal])\n\n\ndef test_start_equals_goal_without_edges():\n    assert distance_between(\"s\", [], \"s\", \"s\") == 0\n\n\ndef test_start_equals_goal_with_outgoing_cycle():\n    edges = [(\"s\", \"a\", 2), (\"a\", \"s\", 3)]\n    assert distance_between(\"sa\", edges, \"s\", \"s\") == 0\n\n\ndef test_single_edge():\n    assert distance_between(\"sg\", [(\"s\", \"g\", 7)], \"s\", \"g\") == 7\n\n\ndef test_plain_node_objects():\n    goal = Node(\"g\", successors=[])\n    middle = Node(\"m\", successors=[goal])\n    start = Node(\"s\", successors=[middle])\n    lengths = {(start, middle): 2, (middle, goal): 3}\n    assert shortest_path_length(lengths, start, goal) == 5\n\n\ndef test_no_edges_goal_unreachable():\n    assert distance_between(\"sg\", [], \"s\", \"g\") == float(\"inf\")\n\n\ndef test_edge_direction_is_respected():\n    assert distance_between(\"sg\", [(\"g\", \"s\", 1)], \"s\", \"g\") == float(\"inf\")\n\n\ndef test_unreachable_goal_with_cycle_terminates():\n    edges = [(\"s\", \"a\", 1), (\"a\", \"b\", 2), (\"b\", \"s\", 4), (\"g\", \"s\", 1)]\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == float(\"inf\")\n\n\ndef test_asymmetric_lengths_forward():\n    edges = [(\"a\", \"b\", 3), (\"b\", \"a\", 8)]\n    assert distance_between(\"ab\", edges, \"a\", \"b\") == 3\n\n\ndef test_asymmetric_lengths_backward():\n    edges = [(\"a\", \"b\", 3), (\"b\", \"a\", 8)]\n    assert distance_between(\"ab\", edges, \"b\", \"a\") == 8\n\n\ndef test_self_loop_is_ignored():\n    edges = [(\"s\", \"s\", 1), (\"s\", \"g\", 5)]\n    assert distance_between(\"sg\", edges, \"s\", \"g\") == 5\n\n\ndef test_indirect_path_beats_direct_edge():\n    edges = [(\"s\", \"g\", 10), (\"s\", \"a\", 1), (\"a\", \"g\", 2)]\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == 3\n\n\ndef test_direct_edge_not_overwritten_by_longer_path():\n    edges = [(\"s\", \"g\", 5), (\"s\", \"a\", 1), (\"a\", \"g\", 10)]\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == 5\n\n\ndef test_greedy_first_edge_is_not_optimal():\n    edges = [(\"s\", \"a\", 1), (\"s\", \"b\", 4), (\"a\", \"g\", 10), (\"b\", \"g\", 1)]\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 5\n\n\ndef test_tentative_distance_improved_twice():\n    edges = [\n        (\"s\", \"g\", 10),\n        (\"s\", \"a\", 1),\n        (\"a\", \"g\", 7),\n        (\"a\", \"b\", 1),\n        (\"b\", \"g\", 2),\n    ]\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 4\n\n\ndef test_more_edges_can_be_shorter():\n    edges = [\n        (\"s\", \"g\", 10),\n        (\"s\", \"a\", 1),\n        (\"a\", \"b\", 2),\n        (\"b\", \"c\", 3),\n        (\"c\", \"g\", 1),\n    ]\n    assert distance_between(\"sabcg\", edges, \"s\", \"g\") == 7\n\n\ndef test_equal_length_paths():\n    edges = [(\"s\", \"a\", 1), (\"s\", \"b\", 1), (\"a\", \"g\", 1), (\"b\", \"g\", 1)]\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 2\n\n\ndef test_dead_end_branch():\n    edges = [(\"s\", \"a\", 1), (\"s\", \"g\", 9)]\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == 9\n\n\n@pytest.mark.parametrize(\n    \"goal, expected\",\n    [(\"s\", 0), (\"y\", 5), (\"z\", 7), (\"t\", 8), (\"x\", 9)],\n)\ndef test_textbook_graph(goal, expected):\n    edges = [\n        (\"s\", \"t\", 10),\n        (\"s\", \"y\", 5),\n        (\"t\", \"x\", 1),\n        (\"t\", \"y\", 2),\n        (\"y\", \"t\", 3),\n        (\"y\", \"x\", 9),\n        (\"y\", \"z\", 2),\n        (\"x\", \"z\", 4),\n        (\"z\", \"x\", 6),\n        (\"z\", \"s\", 7),\n    ]\n    assert distance_between(\"styxz\", edges, \"s\", goal) == expected\n\n\n@pytest.mark.parametrize(\n    \"first, second, expected\",\n    [\n        (0.5, 0.25, 0.75),\n        (10**12, 10**12, 2 * 10**12),\n        (2**-30, 2**-30, 2**-29),\n    ],\n)\ndef test_numeric_extremes(first, second, expected):\n    edges = [(\"s\", \"a\", first), (\"a\", \"g\", second)]\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\n\n\ndef test_long_chain():\n    names = list(range(60))\n    edges = [(i, i + 1, i + 1) for i in range(59)]\n    assert distance_between(names, edges, 0, 59) == 1770\n\n\ndef test_inputs_are_not_mutated():\n    nodes, lengths = build_graph(\n        \"sag\", [(\"s\", \"g\", 10), (\"s\", \"a\", 1), (\"a\", \"g\", 2)]\n    )\n    original_lengths = dict(lengths)\n    original_successors = {k: list(v.successors) for k, v in nodes.items()}\n    shortest_path_length(lengths, nodes[\"s\"], nodes[\"g\"])\n    assert lengths == original_lengths\n    assert {k: v.successors for k, v in nodes.items()} == original_successors\n\n\n@pytest.mark.parametrize(\n    \"wanted, expected\",\n    [(\"a\", 1), (\"b\", 4), (\"c\", 9), (\"missing\", 0)],\n)\ndef test_get(wanted, expected):\n    heap = [(1, \"a\"), (4, \"b\"), (9, \"c\")]\n    assert get(heap, wanted) == expected\n\n\ndef test_get_empty_heap():\n    assert get([], \"a\") == 0\n\n\ndef test_get_returns_first_match():\n    assert get([(2, \"a\"), (6, \"a\")], \"a\") == 2\n\n\ndef test_get_compares_by_equality():\n    stored = tuple([1, 2])\n    wanted = tuple([1, 2])\n    assert get([(3, stored)], wanted) == 3\n\n\ndef test_insert_into_empty_heap():\n    heap = []\n    assert insert_or_update(heap, (3, \"a\")) is None\n    assert heap == [(3, \"a\")]\n\n\ndef test_insert_new_node_keeps_heap_order():\n    heap = [(2, \"a\"), (5, \"b\")]\n    insert_or_update(heap, (1, \"c\"))\n    assert len(heap) == 3\n    assert [heapq.heappop(heap) for _ in range(3)] == [\n        (1, \"c\"),\n        (2, \"a\"),\n        (5, \"b\"),\n    ]\n\n\ndef test_update_existing_node_in_place():\n    heap = [(1, \"a\"), (5, \"b\"), (7, \"c\")]\n    assert insert_or_update(heap, (3, \"b\")) is None\n    assert heap == [(1, \"a\"), (3, \"b\"), (7, \"c\")]\n\n\ndef test_update_last_entry():\n    heap = [(1, \"a\"), (5, \"b\"), (7, \"c\")]\n    insert_or_update(heap, (6, \"c\"))\n    assert heap == [(1, \"a\"), (5, \"b\"), (6, \"c\")]\n\n\ndef test_update_only_first_matching_entry():\n    heap = [(1, \"a\"), (5, \"a\")]\n    insert_or_update(heap, (0, \"a\"))\n    assert heap == [(0, \"a\"), (5, \"a\")]\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 2116,
+    "output_tokens": 5298,
+    "cost_usd": 0.061439999999999995,
+    "duration_seconds": 36.655999999988126,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_start_equals_goal_without_edges",
+      "test_start_equals_goal_with_outgoing_cycle",
+      "test_single_edge",
+      "test_plain_node_objects",
+      "test_no_edges_goal_unreachable",
+      "test_edge_direction_is_respected",
+      "test_unreachable_goal_with_cycle_terminates",
+      "test_asymmetric_lengths_forward",
+      "test_asymmetric_lengths_backward",
+      "test_self_loop_is_ignored",
+      "test_indirect_path_beats_direct_edge",
+      "test_direct_edge_not_overwritten_by_longer_path",
+      "test_greedy_first_edge_is_not_optimal",
+      "test_tentative_distance_improved_twice",
+      "test_more_edges_can_be_shorter",
+      "test_equal_length_paths",
+      "test_dead_end_branch",
+      "test_textbook_graph",
+      "test_numeric_extremes",
+      "test_long_chain",
+      "test_inputs_are_not_mutated",
+      "test_get",
+      "test_get_empty_heap",
+      "test_get_returns_first_match",
+      "test_get_compares_by_equality",
+      "test_insert_into_empty_heap",
+      "test_insert_new_node_keeps_heap_order",
+      "test_update_existing_node_in_place",
+      "test_update_last_entry",
+      "test_update_only_first_matching_entry"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_without_edges",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_outgoing_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_plain_node_objects",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_goal_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_direction_is_respected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_with_cycle_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_asymmetric_lengths_forward",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_asymmetric_lengths_backward",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_indirect_path_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_not_overwritten_by_longer_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_greedy_first_edge_is_not_optimal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tentative_distance_improved_twice",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_more_edges_can_be_shorter",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_length_paths",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_dead_end_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[s-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[y-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[z-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[t-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[x-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[0.5-0.25-0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[1000000000000-1000000000000-2000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[9.313225746154785e-10-9.313225746154785e-10-1.862645149230957e-09]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inputs_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[b-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[c-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[missing-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_empty_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_first_match",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_compares_by_equality",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_node_keeps_heap_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_in_place",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_last_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_only_first_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.312999999994645,
+    "sandbox_error": null,
+    "log_tail": ".......................................                                  [100%]\n39 passed in 0.12s\n"
+  },
+  "coverage": {
+    "num_statements": 30,
+    "covered_lines": 30,
+    "num_branches": 16,
+    "covered_branches": 16,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_without_edges",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_equals_goal_with_outgoing_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_plain_node_objects",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_plain_node_objects\n    assert shortest_path_length(lengths, start, goal) == 5\nE   assert 3 == 5\nE    +  where 3 = shortest_path_length({(<node.Node object at 0x7ee3cf08f7d0>, <node.Node object at 0x7ee3cf08c890>): 2, (<node.Node object at 0x7ee3cf08c890>, <node.Node object at 0x7ee3cf08d640>): 3}, <node.Node object at 0x7ee3cf08f7d0>, <node.Node object at 0x7ee3cf08d640>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges_goal_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_direction_is_respected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_goal_with_cycle_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_asymmetric_lengths_forward",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_asymmetric_lengths_backward",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_is_ignored",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_indirect_path_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_indirect_path_beats_direct_edge\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == 3\nE   AssertionError: assert 10 == 3\nE    +  where 10 = distance_between('sag', [('s', 'g', 10), ('s', 'a', 1), ('a', 'g', 2)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_not_overwritten_by_longer_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_greedy_first_edge_is_not_optimal",
+        "outcome": "failed",
+        "message": "test_generated.py:91: in test_greedy_first_edge_is_not_optimal\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 5\nE   AssertionError: assert 10 == 5\nE    +  where 10 = distance_between('sabg', [('s', 'a', 1), ('s', 'b', 4), ('a', 'g', 10), ('b', 'g', 1)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_tentative_distance_improved_twice",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_tentative_distance_improved_twice\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 4\nE   AssertionError: assert 10 == 4\nE    +  where 10 = distance_between('sabg', [('s', 'g', 10), ('s', 'a', 1), ('a', 'g', 7), ('a', 'b', 1), ('b', 'g', 2)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_more_edges_can_be_shorter",
+        "outcome": "failed",
+        "message": "test_generated.py:113: in test_more_edges_can_be_shorter\n    assert distance_between(\"sabcg\", edges, \"s\", \"g\") == 7\nE   AssertionError: assert 10 == 7\nE    +  where 10 = distance_between('sabcg', [('s', 'g', 10), ('s', 'a', 1), ('a', 'b', 2), ('b', 'c', 3), ('c', 'g', 1)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_length_paths",
+        "outcome": "failed",
+        "message": "test_generated.py:118: in test_equal_length_paths\n    assert distance_between(\"sabg\", edges, \"s\", \"g\") == 2\nE   AssertionError: assert 1 == 2\nE    +  where 1 = distance_between('sabg', [('s', 'a', 1), ('s', 'b', 1), ('a', 'g', 1), ('b', 'g', 1)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_dead_end_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[s-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[y-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[z-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:143: in test_textbook_graph\n    assert distance_between(\"styxz\", edges, \"s\", goal) == expected\nE   AssertionError: assert 2 == 7\nE    +  where 2 = distance_between('styxz', [('s', 't', 10), ('s', 'y', 5), ('t', 'x', 1), ('t', 'y', 2), ('y', 't', 3), ('y', 'x', 9), ...], 's', 'z')"
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[t-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:143: in test_textbook_graph\n    assert distance_between(\"styxz\", edges, \"s\", goal) == expected\nE   AssertionError: assert 10 == 8\nE    +  where 10 = distance_between('styxz', [('s', 't', 10), ('s', 'y', 5), ('t', 'x', 1), ('t', 'y', 2), ('y', 't', 3), ('y', 'x', 9), ...], 's', 't')"
+      },
+      {
+        "nodeid": "test_generated.py::test_textbook_graph[x-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[0.5-0.25-0.75]",
+        "outcome": "failed",
+        "message": "test_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 0.25 == 0.75\nE    +  where 0.25 = distance_between('sag', [('s', 'a', 0.5), ('a', 'g', 0.25)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[1000000000000-1000000000000-2000000000000]",
+        "outcome": "failed",
+        "message": "test_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 1000000000000 == 2000000000000\nE    +  where 1000000000000 = distance_between('sag', [('s', 'a', 1000000000000), ('a', 'g', 1000000000000)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_numeric_extremes[9.313225746154785e-10-9.313225746154785e-10-1.862645149230957e-09]",
+        "outcome": "failed",
+        "message": "test_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 9.313225746154785e-10 == 1.862645149230957e-09\nE    +  where 9.313225746154785e-10 = distance_between('sag', [('s', 'a', 9.313225746154785e-10), ('a', 'g', 9.313225746154785e-10)], 's', 'g')"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain",
+        "outcome": "failed",
+        "message": "test_generated.py:162: in test_long_chain\n    assert distance_between(names, edges, 0, 59) == 1770\nE   assert 59 == 1770\nE    +  where 59 = distance_between([0, 1, 2, 3, 4, 5, ...], [(0, 1, 1), (1, 2, 2), (2, 3, 3), (3, 4, 4), (4, 5, 5), (5, 6, 6), ...], 0, 59)"
+      },
+      {
+        "nodeid": "test_generated.py::test_inputs_are_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[b-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[c-9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get[missing-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_empty_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_returns_first_match",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_get_compares_by_equality",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_into_empty_heap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_insert_new_node_keeps_heap_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_existing_node_in_place",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_last_entry",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_update_only_first_matching_entry",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.1559999999881256,
+    "sandbox_error": null,
+    "log_tail": ", ('t', 'y', 2), ('y', 't', 3), ('y', 'x', 9), ...], 's', 'z')\n___________________________ test_textbook_graph[t-8] ___________________________\ntest_generated.py:143: in test_textbook_graph\n    assert distance_between(\"styxz\", edges, \"s\", goal) == expected\nE   AssertionError: assert 10 == 8\nE    +  where 10 = distance_between('styxz', [('s', 't', 10), ('s', 'y', 5), ('t', 'x', 1), ('t', 'y', 2), ('y', 't', 3), ('y', 'x', 9), ...], 's', 't')\n_____________________ test_numeric_extremes[0.5-0.25-0.75] _____________________\ntest_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 0.25 == 0.75\nE    +  where 0.25 = distance_between('sag', [('s', 'a', 0.5), ('a', 'g', 0.25)], 's', 'g')\n_______ test_numeric_extremes[1000000000000-1000000000000-2000000000000] _______\ntest_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 1000000000000 == 2000000000000\nE    +  where 1000000000000 = distance_between('sag', [('s', 'a', 1000000000000), ('a', 'g', 1000000000000)], 's', 'g')\n_ test_numeric_extremes[9.313225746154785e-10-9.313225746154785e-10-1.862645149230957e-09] _\ntest_generated.py:156: in test_numeric_extremes\n    assert distance_between(\"sag\", edges, \"s\", \"g\") == expected\nE   AssertionError: assert 9.313225746154785e-10 == 1.862645149230957e-09\nE    +  where 9.313225746154785e-10 = distance_between('sag', [('s', 'a', 9.313225746154785e-10), ('a', 'g', 9.313225746154785e-10)], 's', 'g')\n_______________________________ test_long_chain ________________________________\ntest_generated.py:162: in test_long_chain\n    assert distance_between(names, edges, 0, 59) == 1770\nE   assert 59 == 1770\nE    +  where 59 = distance_between([0, 1, 2, 3, 4, 5, ...], [(0, 1, 1), (1, 2, 2), (2, 3, 3), (3, 4, 4), (4, 5, 5), (5, 6, 6), ...], 0, 59)\n=========================== short test summary info ============================\nFAILED test_generated.py::test_plain_node_objects - assert 3 == 5\nFAILED test_generated.py::test_indirect_path_beats_direct_edge - AssertionErr...\nFAILED test_generated.py::test_greedy_first_edge_is_not_optimal - AssertionEr...\nFAILED test_generated.py::test_tentative_distance_improved_twice - AssertionE...\nFAILED test_generated.py::test_more_edges_can_be_shorter - AssertionError: as...\nFAILED test_generated.py::test_equal_length_paths - AssertionError: assert 1 ...\nFAILED test_generated.py::test_textbook_graph[z-7] - AssertionError: assert 2...\nFAILED test_generated.py::test_textbook_graph[t-8] - AssertionError: assert 1...\nFAILED test_generated.py::test_numeric_extremes[0.5-0.25-0.75] - AssertionErr...\nFAILED test_generated.py::test_numeric_extremes[1000000000000-1000000000000-2000000000000]\nFAILED test_generated.py::test_numeric_extremes[9.313225746154785e-10-9.313225746154785e-10-1.862645149230957e-09]\nFAILED test_generated.py::test_long_chain - assert 59 == 1770\n12 failed, 27 passed in 0.52s\n"
+  }
+}

@@ -1,0 +1,592 @@
+{
+  "prompt": "Write a pytest test file for the Python module `levenshtein`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from levenshtein import levenshtein`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nLevenshtein Distance\n\n\nCalculates the Levenshtein distance between two strings.  The Levenshtein distance is defined as the minimum amount of single-character edits (either removing a character, adding a character, or changing a character) necessary to transform a source string into a target string.\n\nInput:\n    source: The string you begin with.\n    target: The string to transform into.\n\nOutput:\n    The Levenshtein distance between the source and target.\n\nExample:\n    electron can be transformed into neutron by removing the e, turning the l into n, and turning the c into u.\n    >>> levenshtein(electron, neutron)\n    3\n\n## Source of `levenshtein.py` (line numbers for reference)\n   1 | \n   2 | def levenshtein(source, target):\n   3 |     if source == '' or target == '':\n   4 |         return len(source) or len(target)\n   5 | \n   6 |     elif source[0] == target[0]:\n   7 |         return levenshtein(source[1:], target[1:])\n   8 | \n   9 |     else:\n  10 |         return 1 + min(\n  11 |             levenshtein(source,     target[1:]),\n  12 |             levenshtein(source[1:], target[1:]),\n  13 |             levenshtein(source[1:], target)\n  14 |         )\n  15 |\n\n## Static analysis\n- def levenshtein(source, target) (lines 2-14): 4 branch point(s); 0 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\n\nimport pytest\n\nfrom levenshtein import levenshtein\n\n\ndef reference_distance(source, target):\n    previous = list(range(len(target) + 1))\n    for i, s_char in enumerate(source, start=1):\n        current = [i]\n        for j, t_char in enumerate(target, start=1):\n            current.append(\n                min(\n                    previous[j] + 1,\n                    current[j - 1] + 1,\n                    previous[j - 1] + (s_char != t_char),\n                )\n            )\n        previous = current\n    return previous[-1]\n\n\nSMALL_STRINGS = [\n    \"\".join(chars)\n    for length in range(5)\n    for chars in itertools.product(\"abc\", repeat=length)\n    if length < 4 or set(chars) <= {\"a\", \"b\"}\n]\n\n\ndef test_both_empty():\n    assert levenshtein(\"\", \"\") == 0\n\n\n@pytest.mark.parametrize(\n    \"word, expected\",\n    [(\"a\", 1), (\"ab\", 2), (\"hello\", 5), (\"   \", 3), (\"a\" * 1000, 1000)],\n)\ndef test_empty_source(word, expected):\n    assert levenshtein(\"\", word) == expected\n\n\n@pytest.mark.parametrize(\n    \"word, expected\",\n    [(\"a\", 1), (\"ab\", 2), (\"hello\", 5), (\"   \", 3), (\"a\" * 1000, 1000)],\n)\ndef test_empty_target(word, expected):\n    assert levenshtein(word, \"\") == expected\n\n\n@pytest.mark.parametrize(\"word\", [\"a\", \"ab\", \"electron\", \"a b c\", \"z\" * 100])\ndef test_identical_strings(word):\n    assert levenshtein(word, word) == 0\n\n\n@pytest.mark.parametrize(\n    \"source, target\",\n    [\n        (\"a\", \"b\"),\n        (\"abc\", \"xbc\"),\n        (\"abc\", \"axc\"),\n        (\"abc\", \"abx\"),\n    ],\n)\ndef test_single_substitution(source, target):\n    assert levenshtein(source, target) == 1\n\n\n@pytest.mark.parametrize(\n    \"source, target\",\n    [\n        (\"abc\", \"xabc\"),\n        (\"abc\", \"axbc\"),\n        (\"abc\", \"abxc\"),\n        (\"abc\", \"abcx\"),\n    ],\n)\ndef test_single_insertion(source, target):\n    assert levenshtein(source, target) == 1\n\n\n@pytest.mark.parametrize(\n    \"source, target\",\n    [\n        (\"xabc\", \"abc\"),\n        (\"axbc\", \"abc\"),\n        (\"abxc\", \"abc\"),\n        (\"abcx\", \"abc\"),\n    ],\n)\ndef test_single_deletion(source, target):\n    assert levenshtein(source, target) == 1\n\n\n@pytest.mark.parametrize(\n    \"source, target, expected\",\n    [\n        (\"electron\", \"neutron\", 3),\n        (\"kitten\", \"sitting\", 3),\n        (\"saturday\", \"sunday\", 3),\n        (\"flaw\", \"lawn\", 2),\n        (\"gumbo\", \"gambol\", 2),\n        (\"book\", \"back\", 2),\n        (\"abcdef\", \"azced\", 3),\n        (\"ab\", \"ba\", 2),\n        (\"abc\", \"xyz\", 3),\n        (\"abc\", \"vwxyz\", 5),\n        (\"vwxyz\", \"abc\", 5),\n        (\"a\", \"aaaa\", 3),\n        (\"aaaa\", \"a\", 3),\n        (\"abcde\", \"bcdef\", 2),\n        (\"abc\", \"cba\", 2),\n    ],\n)\ndef test_known_distances(source, target, expected):\n    assert levenshtein(source, target) == expected\n\n\ndef test_comparison_is_case_sensitive():\n    assert levenshtein(\"abc\", \"ABC\") == 3\n\n\ndef test_whitespace_counts_as_character():\n    assert levenshtein(\"ab\", \"a b\") == 1\n\n\ndef test_unicode_characters():\n    assert levenshtein(\"caf\u00e9\", \"cafe\") == 1\n\n\ndef test_matches_reference_on_all_small_pairs():\n    mismatches = [\n        (source, target)\n        for source in SMALL_STRINGS\n        for target in SMALL_STRINGS\n        if levenshtein(source, target) != reference_distance(source, target)\n    ]\n    assert mismatches == []\n\n\n@pytest.mark.parametrize(\n    \"source, target\",\n    [\n        (None, \"a\"),\n        (\"a\", None),\n        (None, \"\"),\n        (\"\", None),\n        (5, \"a\"),\n        (\"a\", 5),\n    ],\n)\ndef test_non_string_input_raises_type_error(source, target):\n    with pytest.raises(TypeError):\n        levenshtein(source, target)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1351,
+    "output_tokens": 2124,
+    "cost_usd": 0.026640000000000004,
+    "duration_seconds": 15.23399999999674,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_both_empty",
+      "test_empty_source",
+      "test_empty_target",
+      "test_identical_strings",
+      "test_single_substitution",
+      "test_single_insertion",
+      "test_single_deletion",
+      "test_known_distances",
+      "test_comparison_is_case_sensitive",
+      "test_whitespace_counts_as_character",
+      "test_unicode_characters",
+      "test_matches_reference_on_all_small_pairs",
+      "test_non_string_input_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_both_empty",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[ab-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[hello-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[   -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[ab-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[hello-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[   -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[ab]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[electron]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[a b c]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[a-b]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-xbc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-axc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-abx]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-xabc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-axbc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-abxc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-abcx]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[xabc-abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[axbc-abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[abxc-abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[abcx-abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[electron-neutron-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[kitten-sitting-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[saturday-sunday-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[flaw-lawn-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[gumbo-gambol-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[book-back-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abcdef-azced-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[ab-ba-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-xyz-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-vwxyz-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[vwxyz-abc-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[a-aaaa-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[aaaa-a-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abcde-bcdef-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-cba-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_comparison_is_case_sensitive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_whitespace_counts_as_character",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unicode_characters",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_on_all_small_pairs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[None-a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[a-None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[None-]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[-None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[5-a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[a-5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.125,
+    "sandbox_error": null,
+    "log_tail": ".....................................................                    [100%]\n53 passed in 0.21s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_both_empty",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[ab-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[hello-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[   -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_source[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[ab-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[hello-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[   -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_target[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[a]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_identical_strings\n    assert levenshtein(word, word) == 0\nE   AssertionError: assert 1 == 0\nE    +  where 1 = levenshtein('a', 'a')"
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[ab]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_identical_strings\n    assert levenshtein(word, word) == 0\nE   AssertionError: assert 2 == 0\nE    +  where 2 = levenshtein('ab', 'ab')"
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[electron]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_identical_strings\n    assert levenshtein(word, word) == 0\nE   AssertionError: assert 8 == 0\nE    +  where 8 = levenshtein('electron', 'electron')"
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[a b c]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_identical_strings\n    assert levenshtein(word, word) == 0\nE   AssertionError: assert 5 == 0\nE    +  where 5 = levenshtein('a b c', 'a b c')"
+      },
+      {
+        "nodeid": "test_generated.py::test_identical_strings[zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_identical_strings\n    assert levenshtein(word, word) == 0\nE   AssertionError: assert 100 == 0\nE    +  where 100 = levenshtein('zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[a-b]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-xbc]",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_single_substitution\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 3 == 1\nE    +  where 3 = levenshtein('abc', 'xbc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-axc]",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_single_substitution\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 3 == 1\nE    +  where 3 = levenshtein('abc', 'axc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_substitution[abc-abx]",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_single_substitution\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 3 == 1\nE    +  where 3 = levenshtein('abc', 'abx')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-xabc]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_single_insertion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abc', 'xabc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-axbc]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_single_insertion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abc', 'axbc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-abxc]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_single_insertion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abc', 'abxc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_insertion[abc-abcx]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_single_insertion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abc', 'abcx')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[xabc-abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_single_deletion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('xabc', 'abc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[axbc-abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_single_deletion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('axbc', 'abc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[abxc-abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_single_deletion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abxc', 'abc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_deletion[abcx-abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:93: in test_single_deletion\n    assert levenshtein(source, target) == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('abcx', 'abc')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[electron-neutron-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 8 == 3\nE    +  where 8 = levenshtein('electron', 'neutron')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[kitten-sitting-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 7 == 3\nE    +  where 7 = levenshtein('kitten', 'sitting')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[saturday-sunday-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 8 == 3\nE    +  where 8 = levenshtein('saturday', 'sunday')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[flaw-lawn-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 4 == 2\nE    +  where 4 = levenshtein('flaw', 'lawn')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[gumbo-gambol-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 6 == 2\nE    +  where 6 = levenshtein('gumbo', 'gambol')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[book-back-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 4 == 2\nE    +  where 4 = levenshtein('book', 'back')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abcdef-azced-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 6 == 3\nE    +  where 6 = levenshtein('abcdef', 'azced')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[ab-ba-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-xyz-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-vwxyz-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[vwxyz-abc-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[a-aaaa-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 4 == 3\nE    +  where 4 = levenshtein('a', 'aaaa')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[aaaa-a-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 4 == 3\nE    +  where 4 = levenshtein('aaaa', 'a')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abcde-bcdef-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 5 == 2\nE    +  where 5 = levenshtein('abcde', 'bcdef')"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_distances[abc-cba-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_known_distances\n    assert levenshtein(source, target) == expected\nE   AssertionError: assert 3 == 2\nE    +  where 3 = levenshtein('abc', 'cba')"
+      },
+      {
+        "nodeid": "test_generated.py::test_comparison_is_case_sensitive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_whitespace_counts_as_character",
+        "outcome": "failed",
+        "message": "test_generated.py:125: in test_whitespace_counts_as_character\n    assert levenshtein(\"ab\", \"a b\") == 1\nE   AssertionError: assert 3 == 1\nE    +  where 3 = levenshtein('ab', 'a b')"
+      },
+      {
+        "nodeid": "test_generated.py::test_unicode_characters",
+        "outcome": "failed",
+        "message": "test_generated.py:129: in test_unicode_characters\n    assert levenshtein(\"caf\u00e9\", \"cafe\") == 1\nE   AssertionError: assert 4 == 1\nE    +  where 4 = levenshtein('caf\u00e9', 'cafe')"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_on_all_small_pairs",
+        "outcome": "failed",
+        "message": "test_generated.py:139: in test_matches_reference_on_all_small_pairs\n    assert mismatches == []\nE   AssertionError: assert [('a', 'a'), ...', 'ca'), ...] == []\nE     \nE     Left contains 2437 more items, first extra item: ('a', 'a')\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[None-a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[a-None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[None-]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[-None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[5-a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_string_input_raises_type_error[a-5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.297000000005937,
+    "sandbox_error": null,
+    "log_tail": "    +  where 4 = levenshtein('caf\u00e9', 'cafe')\n__________________ test_matches_reference_on_all_small_pairs ___________________\ntest_generated.py:139: in test_matches_reference_on_all_small_pairs\n    assert mismatches == []\nE   AssertionError: assert [('a', 'a'), ...', 'ca'), ...] == []\nE     \nE     Left contains 2437 more items, first extra item: ('a', 'a')\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_identical_strings[a] - AssertionError: assert ...\nFAILED test_generated.py::test_identical_strings[ab] - AssertionError: assert...\nFAILED test_generated.py::test_identical_strings[electron] - AssertionError: ...\nFAILED test_generated.py::test_identical_strings[a b c] - AssertionError: ass...\nFAILED test_generated.py::test_identical_strings[zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz]\nFAILED test_generated.py::test_single_substitution[abc-xbc] - AssertionError:...\nFAILED test_generated.py::test_single_substitution[abc-axc] - AssertionError:...\nFAILED test_generated.py::test_single_substitution[abc-abx] - AssertionError:...\nFAILED test_generated.py::test_single_insertion[abc-xabc] - AssertionError: a...\nFAILED test_generated.py::test_single_insertion[abc-axbc] - AssertionError: a...\nFAILED test_generated.py::test_single_insertion[abc-abxc] - AssertionError: a...\nFAILED test_generated.py::test_single_insertion[abc-abcx] - AssertionError: a...\nFAILED test_generated.py::test_single_deletion[xabc-abc] - AssertionError: as...\nFAILED test_generated.py::test_single_deletion[axbc-abc] - AssertionError: as...\nFAILED test_generated.py::test_single_deletion[abxc-abc] - AssertionError: as...\nFAILED test_generated.py::test_single_deletion[abcx-abc] - AssertionError: as...\nFAILED test_generated.py::test_known_distances[electron-neutron-3] - Assertio...\nFAILED test_generated.py::test_known_distances[kitten-sitting-3] - AssertionE...\nFAILED test_generated.py::test_known_distances[saturday-sunday-3] - Assertion...\nFAILED test_generated.py::test_known_distances[flaw-lawn-2] - AssertionError:...\nFAILED test_generated.py::test_known_distances[gumbo-gambol-2] - AssertionErr...\nFAILED test_generated.py::test_known_distances[book-back-2] - AssertionError:...\nFAILED test_generated.py::test_known_distances[abcdef-azced-3] - AssertionErr...\nFAILED test_generated.py::test_known_distances[a-aaaa-3] - AssertionError: as...\nFAILED test_generated.py::test_known_distances[aaaa-a-3] - AssertionError: as...\nFAILED test_generated.py::test_known_distances[abcde-bcdef-2] - AssertionErro...\nFAILED test_generated.py::test_known_distances[abc-cba-2] - AssertionError: a...\nFAILED test_generated.py::test_whitespace_counts_as_character - AssertionErro...\nFAILED test_generated.py::test_unicode_characters - AssertionError: assert 4 ...\nFAILED test_generated.py::test_matches_reference_on_all_small_pairs - Asserti...\n30 failed, 23 passed in 0.47s\n"
+  }
+}

@@ -1,0 +1,2510 @@
+{
+  "prompt": "Write a pytest test file for the Python module `next_palindrome`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from next_palindrome import next_palindrome`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nFinds the next palindromic integer when given the current integer\nIntegers are stored as arrays of base 10 digits from most significant to least significant\n\nInput:\n    digit_list: An array representing the current palindrome\n\nOutput:\n    An array which represents the next palindrome\n\nPreconditions:\n    The initial input array represents a palindrome\n\nExample\n    >>> next_palindrome([1,4,9,4,1])\n    [1,5,0,5,1]\n\n## Source of `next_palindrome.py` (line numbers for reference)\n   1 | def next_palindrome(digit_list):\n   2 |     high_mid = len(digit_list) // 2\n   3 |     low_mid = (len(digit_list) - 1) // 2\n   4 |     while high_mid < len(digit_list) and low_mid >= 0:\n   5 |         if digit_list[high_mid] == 9:\n   6 |             digit_list[high_mid] = 0\n   7 |             digit_list[low_mid] = 0\n   8 |             high_mid += 1\n   9 |             low_mid -= 1\n  10 |         else:\n  11 |             digit_list[high_mid] += 1\n  12 |             if low_mid != high_mid:\n  13 |                 digit_list[low_mid] += 1\n  14 |             return digit_list\n  15 |     return [1] + (len(digit_list) - 1) * [0] + [1]\n\n## Static analysis\n- def next_palindrome(digit_list) (lines 1-15): 3 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom next_palindrome import next_palindrome\n\n\ndef _to_int(digits):\n    return int(\"\".join(str(d) for d in digits))\n\n\ndef _to_digits(n):\n    return [int(c) for c in str(n)]\n\n\ndef _brute_next_palindrome(digits):\n    \"\"\"Reference: smallest palindrome strictly greater than the input, by linear search.\"\"\"\n    x = _to_int(digits) + 1\n    while True:\n        s = str(x)\n        if s == s[::-1]:\n            return _to_digits(x)\n        x += 1\n\n\ndef _make_palindrome(half, length):\n    \"\"\"Build a palindrome of `length` digits from its leading ceil(length/2) digits.\"\"\"\n    left = list(half)\n    right = left[: length // 2][::-1]\n    return left + right\n\n\n# ---------------------------------------------------------------------------\n# Spec example\n# ---------------------------------------------------------------------------\n\ndef test_spec_example():\n    assert next_palindrome([1, 4, 9, 4, 1]) == [1, 5, 0, 5, 1]\n\n\n# ---------------------------------------------------------------------------\n# Single-digit boundaries\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([0], [1]),\n        ([1], [2]),\n        ([7], [8]),\n        ([8], [9]),\n        ([9], [1, 1]),\n    ],\n    ids=[\"zero\", \"one\", \"seven\", \"eight\", \"nine_overflows\"],\n)\ndef test_single_digit(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Two-digit palindromes\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([1, 1], [2, 2]),\n        ([2, 2], [3, 3]),\n        ([8, 8], [9, 9]),\n        ([9, 9], [1, 0, 0, 1]),\n    ],\n    ids=[\"11\", \"22\", \"88\", \"99\"],\n)\ndef test_two_digit(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Odd-length, no carry beyond the middle\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([1, 0, 1], [1, 1, 1]),\n        ([1, 2, 1], [1, 3, 1]),\n        ([1, 0, 0, 0, 1], [1, 0, 1, 0, 1]),\n        ([1, 0, 9, 0, 1], [1, 1, 0, 1, 1]),\n        ([9, 9, 0, 9, 9], [9, 9, 1, 9, 9]),\n        ([9, 9, 8, 9, 9], [9, 9, 9, 9, 9]),\n        ([9, 8, 9], [9, 9, 9]),\n        ([9, 1, 9], [9, 2, 9]),\n    ],\n)\ndef test_odd_length_no_overflow(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Even-length, no carry beyond the middle\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([1, 0, 0, 1], [1, 1, 1, 1]),\n        ([1, 2, 2, 1], [1, 3, 3, 1]),\n        ([2, 3, 3, 2], [2, 3, 4, 3, 2][:0] + [2, 4, 4, 2]),\n    ],\n)\ndef test_even_length_no_overflow(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Carry propagating through the middle and into the outer digits\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([1, 9, 1], [2, 0, 2]),\n        ([2, 9, 2], [3, 0, 3]),\n        ([1, 9, 9, 1], [2, 0, 0, 2]),\n        ([1, 9, 9, 9, 1], [2, 0, 0, 0, 2]),\n        ([1, 2, 9, 9, 2, 1], [1, 3, 0, 0, 3, 1]),\n    ],\n)\ndef test_carry_through_middle(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n# ---------------------------------------------------------------------------\n# All-nines inputs: result grows by one digit\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits, expected\",\n    [\n        ([9, 9, 9], [1, 0, 0, 0, 1]),\n        ([9, 9, 9, 9], [1, 0, 0, 0, 1]),\n        ([9, 9, 9, 9, 9], [1, 0, 0, 0, 0, 1]),\n    ],\n)\ndef test_all_nines(digits, expected):\n    assert next_palindrome(list(digits)) == expected\n\n\n@pytest.mark.parametrize(\"length\", list(range(1, 11)))\ndef test_all_nines_length_grows_by_one(length):\n    result = next_palindrome([9] * length)\n    assert len(result) == length + 1\n    assert result == [1] + [0] * (length - 1) + [1]\n\n\n# ---------------------------------------------------------------------------\n# Output properties\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"digits\",\n    [[1, 4, 9, 4, 1], [9, 9, 9], [1, 9, 9, 1], [2, 9, 2], [7, 8, 7]],\n)\ndef test_output_is_palindrome_and_strictly_greater(digits):\n    result = next_palindrome(list(digits))\n    assert result == result[::-1]\n    assert _to_int(result) > _to_int(digits)\n    assert all(isinstance(d, int) and 0 <= d <= 9 for d in result)\n\n\n# ---------------------------------------------------------------------------\n# Exhaustive comparison against brute force for all palindromes up to 4 digits\n# ---------------------------------------------------------------------------\n\ndef _exhaustive_palindromes(max_length):\n    cases = []\n    for length in range(1, max_length + 1):\n        half_len = (length + 1) // 2\n        for half in itertools.product(range(10), repeat=half_len):\n            if half[0] == 0 and length > 1:\n                continue\n            cases.append(_make_palindrome(half, length))\n    return cases\n\n\nEXHAUSTIVE_CASES = _exhaustive_palindromes(4)\n\n\n@pytest.mark.parametrize(\"digits\", EXHAUSTIVE_CASES, ids=lambda d: \"\".join(map(str, d)))\ndef test_exhaustive_up_to_four_digits(digits):\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\n\n\n# ---------------------------------------------------------------------------\n# Seeded random palindromes of larger lengths against brute force\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"length\", [5, 6, 7])\ndef test_seeded_random_palindromes(length):\n    rng = random.Random(20240601 + length)\n    half_len = (length + 1) // 2\n    for _ in range(40):\n        half = [rng.randint(1, 9)] + [rng.randint(0, 9) for _ in range(half_len - 1)]\n        digits = _make_palindrome(half, length)\n        assert next_palindrome(list(digits)) == _brute_next_palindrome(digits), digits\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1408,
+    "output_tokens": 9417,
+    "cost_usd": 0.004989899999999999,
+    "duration_seconds": 46.625,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_single_digit",
+      "test_two_digit",
+      "test_odd_length_no_overflow",
+      "test_even_length_no_overflow",
+      "test_carry_through_middle",
+      "test_all_nines",
+      "test_all_nines_length_grows_by_one",
+      "test_output_is_palindrome_and_strictly_greater",
+      "test_exhaustive_up_to_four_digits",
+      "test_seeded_random_palindromes"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[zero]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[one]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[seven]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[eight]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[nine_overflows]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[88]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[99]",
+        "outcome": "failed",
+        "message": "test_generated.py:76: in test_two_digit\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 1] == [1, 0, 0, 1]\nE     \nE     At index 2 diff: 1 != 0\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines[digits0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_all_nines\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 0, 1] == [1, 0, 0, 0, 1]\nE     \nE     At index 3 diff: 1 != 0\nE     Right contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[66]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[77]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[88]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[101]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[111]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[121]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[131]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[141]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[151]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[161]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[171]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[181]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[191]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[202]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[212]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[222]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[232]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[242]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[252]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[262]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[272]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[282]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[292]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[303]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[313]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[323]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[333]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[343]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[353]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[363]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[373]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[383]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[393]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[404]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[414]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[424]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[434]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[444]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[454]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[464]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[474]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[484]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[494]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[505]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[515]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[525]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[535]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[545]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[555]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[565]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[575]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[585]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[595]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[606]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[616]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[626]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[636]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[646]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[656]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[666]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[676]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[686]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[696]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[707]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[717]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[727]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[737]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[747]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[757]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[767]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[777]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[787]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[797]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[808]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[818]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[828]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[838]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[848]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[858]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[868]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[878]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[888]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[898]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[909]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[919]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[929]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[939]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[949]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[959]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[969]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[979]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[989]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[999]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1111]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1221]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1331]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1441]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1551]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1661]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1771]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1881]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1991]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2002]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2112]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2222]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2332]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2442]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2552]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2662]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2772]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2882]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2992]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3003]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3113]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3223]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3333]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3443]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3553]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3663]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3773]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3883]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3993]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4004]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4114]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4224]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4334]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4444]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4554]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4664]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4774]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4884]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4994]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5005]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5115]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5225]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5335]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5445]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5555]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5665]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5775]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5885]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5995]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6006]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6116]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6226]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6336]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6446]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6556]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6666]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6776]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6886]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6996]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7007]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7117]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7227]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7337]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7447]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7557]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7667]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7777]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7887]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7997]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8008]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8118]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8228]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8338]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8448]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8558]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8668]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8778]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8888]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8998]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9009]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9119]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9229]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9339]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9449]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9559]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9669]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9779]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9889]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9999]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[7]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 7.515999999988708,
+    "sandbox_error": null,
+    "log_tail": ".........F................F............................................. [ 29%]\n........................................................................ [ 58%]\n........................................................................ [ 87%]\n..............................                                           [100%]\n=================================== FAILURES ===================================\n______________________________ test_two_digit[99] ______________________________\ntest_generated.py:76: in test_two_digit\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 1] == [1, 0, 0, 1]\nE     \nE     At index 2 diff: 1 != 0\nE     Right contains one more item: 1\nE     Use -v to get more diff\n______________________ test_all_nines[digits0-expected0] _______________________\ntest_generated.py:147: in test_all_nines\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 0, 1] == [1, 0, 0, 0, 1]\nE     \nE     At index 3 diff: 1 != 0\nE     Right contains one more item: 1\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_two_digit[99] - assert [1, 0, 1] == [1, 0, 0, 1]\nFAILED test_generated.py::test_all_nines[digits0-expected0] - assert [1, 0, 0...\n2 failed, 244 passed in 3.65s\n"
+  },
+  "coverage": {
+    "num_statements": 14,
+    "covered_lines": 14,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[zero]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[one]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[seven]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[eight]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_digit[nine_overflows]",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_single_digit\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 1] == [1, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_digit[88]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_odd_length_no_overflow[digits7-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_even_length_no_overflow[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_carry_through_middle[digits4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines[digits1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_all_nines\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 0, 0, 0, 1] == [1, 0, 0, 0, 1]\nE     \nE     At index 4 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines[digits2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_all_nines\n    assert next_palindrome(list(digits)) == expected\nE   assert [1, 0, 0, 0, 0, 0, ...] == [1, 0, 0, 0, 0, 1]\nE     \nE     At index 5 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 3 == (1 + 1)\nE    +  where 3 = len([1, 0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 4 == (2 + 1)\nE    +  where 4 = len([1, 0, 0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 5 == (3 + 1)\nE    +  where 5 = len([1, 0, 0, 0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 6 == (4 + 1)\nE    +  where 6 = len([1, 0, 0, 0, 0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 7 == (5 + 1)\nE    +  where 7 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 8 == (6 + 1)\nE    +  where 8 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 9 == (7 + 1)\nE    +  where 9 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 10 == (8 + 1)\nE    +  where 10 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 11 == (9 + 1)\nE    +  where 11 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_nines_length_grows_by_one[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_all_nines_length_grows_by_one\n    assert len(result) == length + 1\nE   assert 12 == (10 + 1)\nE    +  where 12 = len([1, 0, 0, 0, 0, 0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_palindrome_and_strictly_greater[digits4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 1] == [1, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[66]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[77]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[88]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[99]",
+        "outcome": "failed",
+        "message": "test_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 1] == [1, 0, 1]\nE     \nE     At index 2 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[101]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[111]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[121]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[131]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[141]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[151]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[161]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[171]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[181]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[191]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[202]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[212]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[222]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[232]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[242]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[252]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[262]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[272]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[282]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[292]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[303]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[313]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[323]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[333]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[343]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[353]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[363]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[373]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[383]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[393]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[404]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[414]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[424]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[434]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[444]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[454]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[464]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[474]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[484]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[494]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[505]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[515]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[525]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[535]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[545]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[555]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[565]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[575]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[585]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[595]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[606]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[616]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[626]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[636]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[646]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[656]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[666]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[676]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[686]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[696]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[707]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[717]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[727]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[737]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[747]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[757]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[767]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[777]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[787]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[797]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[808]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[818]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[828]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[838]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[848]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[858]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[868]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[878]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[888]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[898]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[909]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[919]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[929]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[939]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[949]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[959]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[969]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[979]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[989]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[999]",
+        "outcome": "failed",
+        "message": "test_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 0, 1] == [1, 0, 0, 1]\nE     \nE     At index 3 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1111]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1221]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1331]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1441]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1551]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1661]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1771]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1881]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[1991]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2002]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2112]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2222]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2332]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2442]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2552]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2662]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2772]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2882]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[2992]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3003]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3113]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3223]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3333]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3443]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3553]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3663]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3773]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3883]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[3993]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4004]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4114]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4224]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4334]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4444]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4554]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4664]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4774]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4884]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[4994]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5005]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5115]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5225]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5335]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5445]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5555]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5665]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5775]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5885]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[5995]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6006]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6116]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6226]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6336]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6446]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6556]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6666]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6776]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6886]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[6996]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7007]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7117]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7227]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7337]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7447]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7557]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7667]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7777]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7887]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[7997]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8008]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8118]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8228]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8338]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8448]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8558]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8668]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8778]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8888]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[8998]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9009]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9119]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9229]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9339]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9449]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9559]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9669]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9779]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9889]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_up_to_four_digits[9999]",
+        "outcome": "failed",
+        "message": "test_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 0, 0, 1] == [1, 0, 0, 0, 1]\nE     \nE     At index 4 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_palindromes[7]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 3.4060000000026776,
+    "sandbox_error": null,
+    "log_tail": "(10 + 1)\nE    +  where 12 = len([1, 0, 0, 0, 0, 0, ...])\n_____________________ test_exhaustive_up_to_four_digits[9] _____________________\ntest_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 1] == [1, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff\n____________________ test_exhaustive_up_to_four_digits[99] _____________________\ntest_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 1] == [1, 0, 1]\nE     \nE     At index 2 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff\n____________________ test_exhaustive_up_to_four_digits[999] ____________________\ntest_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 0, 1] == [1, 0, 0, 1]\nE     \nE     At index 3 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff\n___________________ test_exhaustive_up_to_four_digits[9999] ____________________\ntest_generated.py:192: in test_exhaustive_up_to_four_digits\n    assert next_palindrome(list(digits)) == _brute_next_palindrome(digits)\nE   assert [1, 0, 0, 0, 0, 1] == [1, 0, 0, 0, 1]\nE     \nE     At index 4 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_generated.py::test_single_digit[nine_overflows] - assert [1, 0, 1...\nFAILED test_generated.py::test_all_nines[digits1-expected1] - assert [1, 0, 0...\nFAILED test_generated.py::test_all_nines[digits2-expected2] - assert [1, 0, 0...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[1] - assert 3 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[2] - assert 4 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[3] - assert 5 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[4] - assert 6 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[5] - assert 7 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[6] - assert 8 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[7] - assert 9 ==...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[8] - assert 10 =...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[9] - assert 11 =...\nFAILED test_generated.py::test_all_nines_length_grows_by_one[10] - assert 12 ...\nFAILED test_generated.py::test_exhaustive_up_to_four_digits[9] - assert [1, 0...\nFAILED test_generated.py::test_exhaustive_up_to_four_digits[99] - assert [1, ...\nFAILED test_generated.py::test_exhaustive_up_to_four_digits[999] - assert [1,...\nFAILED test_generated.py::test_exhaustive_up_to_four_digits[9999] - assert [1...\n17 failed, 227 passed, 2 deselected in 0.94s\n"
+  }
+}

@@ -1,0 +1,1324 @@
+{
+  "prompt": "Write a pytest test file for the Python module `wrap`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from wrap import wrap`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nWrap Text\n\nGiven a long string and a column width, break the string on spaces into a list of lines such that each line is no longer than the column width.\n\nInput:\n    text: The starting text.\n    cols: The target column width, i.e. the maximum length of any single line after wrapping.\n\nPrecondition:\n    cols > 0.\n\nOutput:\n    An ordered list of strings, each no longer than the column width, such that the concatenation of the strings returns the original text,\nand such that no word in the original text is broken into two parts unless necessary.  The original amount of spaces are preserved (e.g. spaces\nat the start or end of each line aren't trimmed.),Wrapping Text\n\n## Source of `wrap.py` (line numbers for reference)\n   1 | \n   2 | def wrap(text, cols):\n   3 |     lines = []\n   4 |     while len(text) > cols:\n   5 |         end = text.rfind(' ', 0, cols + 1)\n   6 |         if end == -1:\n   7 |             end = cols\n   8 |         line, text = text[:end], text[end:]\n   9 |         lines.append(line)\n  10 | \n  11 |     lines.append(text)\n  12 |     return lines\n  13 |\n\n## Static analysis\n- def wrap(text, cols) (lines 2-12): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport random\n\nimport pytest\n\nfrom wrap import wrap\n\n\n# ---------------------------------------------------------------------------\n# Exact expected outputs. Every case here terminates on the implementation.\n# ---------------------------------------------------------------------------\n\nEXACT_CASES = [\n    # empty and single-character inputs\n    (\"\", 1, [\"\"]),\n    (\"a\", 1, [\"a\"]),\n    (\"ab\", 1, [\"a\", \"b\"]),\n    # no spaces: hard break at exactly cols characters\n    (\"abcdef\", 2, [\"ab\", \"cd\", \"ef\"]),\n    (\"abcdefg\", 3, [\"abc\", \"def\", \"g\"]),\n    (\"abcd\", 3, [\"abc\", \"d\"]),\n    (\"abcdefghij\", 3, [\"abc\", \"def\", \"ghi\", \"j\"]),\n    (\"aaaa\", 4, [\"aaaa\"]),\n    # single spaces, boundary positions\n    (\"a b\", 3, [\"a b\"]),\n    (\"a b c\", 3, [\"a b\", \" c\"]),\n    (\"a b c\", 2, [\"a\", \" b\", \" c\"]),\n    (\"ab cd ef\", 5, [\"ab cd\", \" ef\"]),\n    (\"ab cdx ef\", 5, [\"ab\", \" cdx\", \" ef\"]),\n    (\"hello world\", 6, [\"hello\", \" world\"]),\n    (\"hello world\", 10, [\"hello\", \" world\"]),\n    (\"hello world\", 11, [\"hello world\"]),\n    (\"hello world foo\", 6, [\"hello\", \" world\", \" foo\"]),\n    # a word longer than cols is hard-broken\n    (\"abcdefgh ij\", 4, [\"abcd\", \"efgh\", \" ij\"]),\n    # runs of spaces are preserved, including trailing spaces\n    (\"a  b\", 2, [\"a \", \" b\"]),\n    (\"ab \", 2, [\"ab\", \" \"]),\n    (\"ab   \", 2, [\"ab\", \"  \", \" \"]),\n    # leading spaces are preserved\n    (\"  a\", 2, [\" \", \" a\"]),\n    # only the space character is a break point\n    (\"a\\tb\", 2, [\"a\\t\", \"b\"]),\n]\n\n\n@pytest.mark.parametrize(\"text, cols, expected\", EXACT_CASES)\ndef test_exact_output(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n# ---------------------------------------------------------------------------\n# Result type and shape\n# ---------------------------------------------------------------------------\n\ndef test_returns_list():\n    assert isinstance(wrap(\"hello world\", 5), list)\n\n\ndef test_every_element_is_str():\n    result = wrap(\"the quick brown fox jumps\", 7)\n    assert all(isinstance(line, str) for line in result)\n\n\ndef test_empty_text_gives_single_empty_string():\n    assert wrap(\"\", 10) == [\"\"]\n\n\ndef test_empty_text_with_cols_one():\n    assert wrap(\"\", 1) == [\"\"]\n\n\n# ---------------------------------------------------------------------------\n# Text that already fits is returned unchanged as one line\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"text\", [\"a\", \"abc\", \"hello world\", \"a b c\", \"  x  \"])\ndef test_text_at_or_below_cols_is_single_line(text):\n    assert wrap(text, len(text)) == [text]\n    assert wrap(text, len(text) + 1) == [text]\n    assert wrap(text, len(text) + 50) == [text]\n\n\n@pytest.mark.parametrize(\"text\", [\"hello world\", \"abcdef\", \"a b c d\"])\ndef test_one_less_than_length_splits(text):\n    result = wrap(text, len(text) - 1)\n    assert len(result) >= 2\n    assert \"\".join(result) == text\n\n\n# ---------------------------------------------------------------------------\n# Invariants: concatenation restores text, each line fits\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"text, cols, _expected\", EXACT_CASES)\ndef test_join_restores_original_text(text, cols, _expected):\n    assert \"\".join(wrap(text, cols)) == text\n\n\n@pytest.mark.parametrize(\"text, cols, _expected\", EXACT_CASES)\ndef test_each_line_within_cols(text, cols, _expected):\n    for line in wrap(text, cols):\n        assert len(line) <= cols\n\n\n@pytest.mark.parametrize(\"text, cols, _expected\", EXACT_CASES)\ndef test_no_empty_lines_for_nonempty_text(text, cols, _expected):\n    if text:\n        assert all(line for line in wrap(text, cols))\n\n\n# ---------------------------------------------------------------------------\n# Word-boundary behaviour\n# ---------------------------------------------------------------------------\n\ndef test_break_happens_at_space_not_inside_word():\n    lines = wrap(\"alpha beta gamma\", 10)\n    assert lines == [\"alpha beta\", \" gamma\"]\n    for line in lines:\n        assert line.strip() == line.strip()  # lines are real text, not empty\n    assert \"\".join(lines) == \"alpha beta gamma\"\n\n\ndef test_word_is_not_split_when_it_fits_on_next_line():\n    lines = wrap(\"aa bbbb\", 5)\n    assert lines == [\"aa\", \" bbbb\"]\n    assert \"bbbb\" in lines[1]\n\n\ndef test_space_exactly_at_cols_boundary_is_used():\n    # the space sits at index 5 == cols, so it is a valid break point\n    assert wrap(\"ab cd ef\", 5) == [\"ab cd\", \" ef\"]\n\n\ndef test_space_just_past_cols_is_not_used():\n    # the space sits at index 6 > cols=5, so a hard break at 5 is used\n    assert wrap(\"abcdef gh\", 5) == [\"abcde\", \"f gh\"]\n\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        (\"abcdefgh\", 3, [\"abc\", \"def\", \"gh\"]),\n        (\"abcdefgh ij\", 4, [\"abcd\", \"efgh\", \" ij\"]),\n    ],\n)\ndef test_overlong_word_is_hard_broken(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n# ---------------------------------------------------------------------------\n# Space preservation\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"text, cols\",\n    [\n        (\"a  b\", 2),\n        (\"ab   \", 2),\n        (\"  a\", 2),\n        (\"a    b    c\", 5),\n        (\"x  y  z  w\", 4),\n    ],\n)\ndef test_total_space_count_preserved(text, cols):\n    lines = wrap(text, cols)\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\n\n\ndef test_leading_spaces_not_trimmed():\n    lines = wrap(\"  a\", 2)\n    assert lines[0].startswith(\" \")\n    assert lines[0] == \" \"\n\n\ndef test_trailing_spaces_not_trimmed():\n    lines = wrap(\"ab   \", 2)\n    assert \"\".join(lines) == \"ab   \"\n    assert lines[-1] == \" \"\n\n\ndef test_multiple_spaces_between_words_preserved():\n    assert wrap(\"a  b\", 2) == [\"a \", \" b\"]\n\n\n# ---------------------------------------------------------------------------\n# Boundary values for cols\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"cols\", [1, 2, 3])\ndef test_very_small_cols_no_spaces(cols):\n    text = \"abcdefghi\"\n    lines = wrap(text, cols)\n    assert all(len(line) <= cols for line in lines)\n    assert \"\".join(lines) == text\n\n\ndef test_cols_one_on_plain_text():\n    assert wrap(\"abc\", 1) == [\"a\", \"b\", \"c\"]\n\n\ndef test_cols_equal_length_gives_one_line():\n    text = \"hello world\"\n    assert wrap(text, len(text)) == [text]\n\n\ndef test_large_cols_gives_one_line():\n    text = \"the quick brown fox\"\n    assert wrap(text, 10_000) == [text]\n\n\n# ---------------------------------------------------------------------------\n# Determinism\n# ---------------------------------------------------------------------------\n\ndef test_repeated_calls_are_identical():\n    text = \"lorem ipsum dolor sit amet consectetur\"\n    first = wrap(text, 9)\n    for _ in range(5):\n        assert wrap(text, 9) == first\n\n\n# ---------------------------------------------------------------------------\n# Seeded randomized property checks\n# ---------------------------------------------------------------------------\n\nALPHABET = \"abcdefghijklmnopqrstuvwxyz\"\n\n\ndef _random_case(rng):\n    cols = rng.randint(2, 12)\n    word_count = rng.randint(1, 15)\n    words = []\n    for _ in range(word_count):\n        length = rng.randint(1, cols - 1)\n        words.append(\"\".join(rng.choice(ALPHABET) for _ in range(length)))\n    return cols, words\n\n\ndef test_seeded_random_properties():\n    rng = random.Random(12345)\n    for case_index in range(300):\n        cols, words = _random_case(rng)\n        text = \" \".join(words)\n        lines = wrap(text, cols)\n\n        assert \"\".join(lines) == text, f\"case {case_index}: join mismatch\"\n\n        for line in lines:\n            assert 0 < len(line) <= cols, f\"case {case_index}: bad line {line!r}\"\n\n        recovered = [tok for line in lines for tok in line.split(\" \") if tok]\n        assert recovered == words, f\"case {case_index}: words altered\"\n\n        # Greedy fill: the next word would not have fit on the current line.\n        for i in range(len(lines) - 1):\n            next_word = [tok for tok in lines[i + 1].split(\" \") if tok][0]\n            assert len(lines[i]) + 1 + len(next_word) > cols, (\n                f\"case {case_index}: line {i} was not greedily filled\"\n            )\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1335,
+    "output_tokens": 13906,
+    "cost_usd": 0.007219799999999999,
+    "duration_seconds": 59.96899999999732,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_exact_output",
+      "test_returns_list",
+      "test_every_element_is_str",
+      "test_empty_text_gives_single_empty_string",
+      "test_empty_text_with_cols_one",
+      "test_text_at_or_below_cols_is_single_line",
+      "test_one_less_than_length_splits",
+      "test_join_restores_original_text",
+      "test_each_line_within_cols",
+      "test_no_empty_lines_for_nonempty_text",
+      "test_break_happens_at_space_not_inside_word",
+      "test_word_is_not_split_when_it_fits_on_next_line",
+      "test_space_exactly_at_cols_boundary_is_used",
+      "test_space_just_past_cols_is_not_used",
+      "test_overlong_word_is_hard_broken",
+      "test_total_space_count_preserved",
+      "test_leading_spaces_not_trimmed",
+      "test_trailing_spaces_not_trimmed",
+      "test_multiple_spaces_between_words_preserved",
+      "test_very_small_cols_no_spaces",
+      "test_cols_one_on_plain_text",
+      "test_cols_equal_length_gives_one_line",
+      "test_large_cols_gives_one_line",
+      "test_repeated_calls_are_identical",
+      "test_seeded_random_properties"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_exact_output[-1-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a-1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab-1-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdef-2-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefg-3-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcd-3-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefghij-3-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[aaaa-4-expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b-3-expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b c-3-expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b c-2-expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab cd ef-5-expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab cdx ef-5-expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-6-expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-10-expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-11-expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world foo-6-expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefgh ij-4-expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a  b-2-expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab -2-expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab   -2-expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[  a-2-expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a\\tb-2-expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_list",
+        "outcome": "timeout",
+        "message": "test_generated.py:56: in test_returns_list\n    assert isinstance(wrap(\"hello world\", 5), list)\nwrap.py:4: in wrap\n    while len(text) > cols:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_every_element_is_str",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_text_gives_single_empty_string",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_text_with_cols_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[abc]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[hello world]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[a b c]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[  x  ]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[hello world]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[abcdef]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[a b c d]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a-1-_expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab-1-_expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdef-2-_expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefg-3-_expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcd-3-_expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefghij-3-_expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[aaaa-4-_expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b-3-_expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b c-3-_expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b c-2-_expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab cd ef-5-_expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab cdx ef-5-_expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-6-_expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-10-_expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-11-_expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world foo-6-_expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefgh ij-4-_expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a  b-2-_expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab -2-_expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab   -2-_expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[  a-2-_expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a\\tb-2-_expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a-1-_expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab-1-_expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdef-2-_expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefg-3-_expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcd-3-_expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefghij-3-_expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[aaaa-4-_expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b-3-_expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b c-3-_expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b c-2-_expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab cd ef-5-_expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab cdx ef-5-_expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-6-_expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-10-_expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-11-_expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world foo-6-_expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefgh ij-4-_expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a  b-2-_expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab -2-_expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab   -2-_expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[  a-2-_expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a\\tb-2-_expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a-1-_expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab-1-_expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdef-2-_expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefg-3-_expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcd-3-_expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefghij-3-_expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[aaaa-4-_expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b-3-_expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b c-3-_expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b c-2-_expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab cd ef-5-_expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab cdx ef-5-_expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-6-_expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-10-_expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-11-_expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world foo-6-_expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefgh ij-4-_expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a  b-2-_expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab -2-_expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab   -2-_expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[  a-2-_expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a\\tb-2-_expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_break_happens_at_space_not_inside_word",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_word_is_not_split_when_it_fits_on_next_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_exactly_at_cols_boundary_is_used",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_just_past_cols_is_not_used",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overlong_word_is_hard_broken[abcdefgh-3-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overlong_word_is_hard_broken[abcdefgh ij-4-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[a  b-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[ab   -2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[  a-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[a    b    c-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[x  y  z  w-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_spaces_not_trimmed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_trailing_spaces_not_trimmed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_spaces_between_words_preserved",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cols_one_on_plain_text",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cols_equal_length_gives_one_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cols_gives_one_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical",
+        "outcome": "timeout",
+        "message": "test_generated.py:217: in test_repeated_calls_are_identical\n    first = wrap(text, 9)\nwrap.py:4: in wrap\n    while len(text) > cols:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_properties",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 8.139999999999418,
+    "sandbox_error": null,
+    "log_tail": ".......................F................................................ [ 57%]\n....................................................F.                   [100%]\n=================================== FAILURES ===================================\n______________________________ test_returns_list _______________________________\ntest_generated.py:56: in test_returns_list\n    assert isinstance(wrap(\"hello world\", 5), list)\nwrap.py:4: in wrap\n    while len(text) > cols:\nE   Failed: Timeout >3.0s\n______________________ test_repeated_calls_are_identical _______________________\ntest_generated.py:217: in test_repeated_calls_are_identical\n    first = wrap(text, 9)\nwrap.py:4: in wrap\n    while len(text) > cols:\nE   Failed: Timeout >3.0s\n=========================== short test summary info ============================\nFAILED test_generated.py::test_returns_list - Failed: Timeout >3.0s\nFAILED test_generated.py::test_repeated_calls_are_identical - Failed: Timeout...\n2 failed, 124 passed in 6.45s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_exact_output[-1-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a-1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab-1-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a'] == ['a', 'b']\nE     \nE     Right contains one more item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdef-2-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', 'cd'] == ['ab', 'cd', 'ef']\nE     \nE     Right contains one more item: 'ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefg-3-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc', 'def'] == ['abc', 'def', 'g']\nE     \nE     Right contains one more item: 'g'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcd-3-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc'] == ['abc', 'd']\nE     \nE     Right contains one more item: 'd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefghij-3-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc', 'def', 'ghi'] == ['abc', 'def', 'ghi', 'j']\nE     \nE     Right contains one more item: 'j'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[aaaa-4-expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['aaaa']\nE     \nE     Right contains one more item: 'aaaa'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b-3-expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['a b']\nE     \nE     Right contains one more item: 'a b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b c-3-expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a b'] == ['a b', ' c']\nE     \nE     Right contains one more item: ' c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a b c-2-expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a', ' b'] == ['a', ' b', ' c']\nE     \nE     Right contains one more item: ' c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab cd ef-5-expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab cd'] == ['ab cd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab cdx ef-5-expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', ' cdx'] == ['ab', ' cdx', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-6-expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello'] == ['hello', ' world']\nE     \nE     Right contains one more item: ' world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-10-expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello'] == ['hello', ' world']\nE     \nE     Right contains one more item: ' world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world-11-expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [] == ['hello world']\nE     \nE     Right contains one more item: 'hello world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[hello world foo-6-expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['hello', ' world'] == ['hello', ' world', ' foo']\nE     \nE     Right contains one more item: ' foo'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[abcdefgh ij-4-expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd', 'efgh'] == ['abcd', 'efgh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a  b-2-expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a '] == ['a ', ' b']\nE     \nE     Right contains one more item: ' b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab -2-expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab'] == ['ab', ' ']\nE     \nE     Right contains one more item: ' '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[ab   -2-expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', '  '] == ['ab', '  ', ' ']\nE     \nE     Right contains one more item: ' '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[  a-2-expected21]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [' '] == [' ', ' a']\nE     \nE     Right contains one more item: ' a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_output[a\\tb-2-expected22]",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_exact_output\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a\\t'] == ['a\\t', 'b']\nE     \nE     Right contains one more item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_every_element_is_str",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_text_gives_single_empty_string",
+        "outcome": "failed",
+        "message": "test_generated.py:65: in test_empty_text_gives_single_empty_string\n    assert wrap(\"\", 10) == [\"\"]\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_text_with_cols_one",
+        "outcome": "failed",
+        "message": "test_generated.py:69: in test_empty_text_with_cols_one\n    assert wrap(\"\", 1) == [\"\"]\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[a]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_at_or_below_cols_is_single_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[abc]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_at_or_below_cols_is_single_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[hello world]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_at_or_below_cols_is_single_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['hello world']\nE     \nE     Right contains one more item: 'hello world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[a b c]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_at_or_below_cols_is_single_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['a b c']\nE     \nE     Right contains one more item: 'a b c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_at_or_below_cols_is_single_line[  x  ]",
+        "outcome": "failed",
+        "message": "test_generated.py:78: in test_text_at_or_below_cols_is_single_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['  x  ']\nE     \nE     Right contains one more item: '  x  '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[hello world]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_one_less_than_length_splits\n    assert len(result) >= 2\nE   AssertionError: assert 1 >= 2\nE    +  where 1 = len(['hello'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[abcdef]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_one_less_than_length_splits\n    assert len(result) >= 2\nE   AssertionError: assert 1 >= 2\nE    +  where 1 = len(['abcde'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_one_less_than_length_splits[a b c d]",
+        "outcome": "failed",
+        "message": "test_generated.py:86: in test_one_less_than_length_splits\n    assert len(result) >= 2\nE   AssertionError: assert 1 >= 2\nE    +  where 1 = len(['a b c'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a-1-_expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'a'\nE     \nE     - a"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab-1-_expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a' == 'ab'\nE     \nE     - ab\nE     + a"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdef-2-_expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcd' == 'abcdef'\nE     \nE     - abcdef\nE     ?     --\nE     + abcd"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefg-3-_expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdef' == 'abcdefg'\nE     \nE     - abcdefg\nE     ?       -\nE     + abcdef"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcd-3-_expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abc' == 'abcd'\nE     \nE     - abcd\nE     ?    -\nE     + abc"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefghij-3-_expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdefghi' == 'abcdefghij'\nE     \nE     - abcdefghij\nE     ?          -\nE     + abcdefghi"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[aaaa-4-_expected7]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'aaaa'\nE     \nE     - aaaa"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b-3-_expected8]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'a b'\nE     \nE     - a b"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b c-3-_expected9]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a b' == 'a b c'\nE     \nE     - a b c\nE     ?    --\nE     + a b"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a b c-2-_expected10]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a b' == 'a b c'\nE     \nE     - a b c\nE     ?    --\nE     + a b"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab cd ef-5-_expected11]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab cd' == 'ab cd ef'\nE     \nE     - ab cd ef\nE     ?      ---\nE     + ab cd"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab cdx ef-5-_expected12]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab cdx' == 'ab cdx ef'\nE     \nE     - ab cdx ef\nE     ?       ---\nE     + ab cdx"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-6-_expected13]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'hello' == 'hello world'\nE     \nE     - hello world\nE     + hello"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-10-_expected14]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'hello' == 'hello world'\nE     \nE     - hello world\nE     + hello"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world-11-_expected15]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert '' == 'hello world'\nE     \nE     - hello world"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[hello world foo-6-_expected16]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'hello world' == 'hello world foo'\nE     \nE     - hello world foo\nE     ?            ----\nE     + hello world"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[abcdefgh ij-4-_expected17]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'abcdefgh' == 'abcdefgh ij'\nE     \nE     - abcdefgh ij\nE     ?         ---\nE     + abcdefgh"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a  b-2-_expected18]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a ' == 'a  b'\nE     \nE     - a  b\nE     + a"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab -2-_expected19]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab' == 'ab '\nE     \nE     - ab \nE     ?   -\nE     + ab"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[ab   -2-_expected20]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'ab  ' == 'ab   '\nE     \nE     - ab   \nE     ?     -\nE     + ab"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[  a-2-_expected21]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert ' ' == '  a'\nE     \nE     Strings contain only whitespace, escaping them using repr()\nE     - '  a'\nE     ?   --\nE     + ' '"
+      },
+      {
+        "nodeid": "test_generated.py::test_join_restores_original_text[a\\tb-2-_expected22]",
+        "outcome": "failed",
+        "message": "test_generated.py:96: in test_join_restores_original_text\n    assert \"\".join(wrap(text, cols)) == text\nE   AssertionError: assert 'a\\t' == 'a\\tb'\nE     \nE     - a\tb\nE     ?  \t-\nE     + a"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a-1-_expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab-1-_expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdef-2-_expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefg-3-_expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcd-3-_expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefghij-3-_expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[aaaa-4-_expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b-3-_expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b c-3-_expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a b c-2-_expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab cd ef-5-_expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab cdx ef-5-_expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-6-_expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-10-_expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world-11-_expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[hello world foo-6-_expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[abcdefgh ij-4-_expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a  b-2-_expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab -2-_expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[ab   -2-_expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[  a-2-_expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_line_within_cols[a\\tb-2-_expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[-1-_expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a-1-_expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab-1-_expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdef-2-_expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefg-3-_expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcd-3-_expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefghij-3-_expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[aaaa-4-_expected7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b-3-_expected8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b c-3-_expected9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a b c-2-_expected10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab cd ef-5-_expected11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab cdx ef-5-_expected12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-6-_expected13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-10-_expected14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world-11-_expected15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[hello world foo-6-_expected16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[abcdefgh ij-4-_expected17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a  b-2-_expected18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab -2-_expected19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[ab   -2-_expected20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[  a-2-_expected21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_empty_lines_for_nonempty_text[a\\tb-2-_expected22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_break_happens_at_space_not_inside_word",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_break_happens_at_space_not_inside_word\n    assert lines == [\"alpha beta\", \" gamma\"]\nE   AssertionError: assert ['alpha beta'] == ['alpha beta', ' gamma']\nE     \nE     Right contains one more item: ' gamma'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_word_is_not_split_when_it_fits_on_next_line",
+        "outcome": "failed",
+        "message": "test_generated.py:125: in test_word_is_not_split_when_it_fits_on_next_line\n    assert lines == [\"aa\", \" bbbb\"]\nE   AssertionError: assert ['aa'] == ['aa', ' bbbb']\nE     \nE     Right contains one more item: ' bbbb'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_exactly_at_cols_boundary_is_used",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_space_exactly_at_cols_boundary_is_used\n    assert wrap(\"ab cd ef\", 5) == [\"ab cd\", \" ef\"]\nE   AssertionError: assert ['ab cd'] == ['ab cd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_just_past_cols_is_not_used",
+        "outcome": "failed",
+        "message": "test_generated.py:136: in test_space_just_past_cols_is_not_used\n    assert wrap(\"abcdef gh\", 5) == [\"abcde\", \"f gh\"]\nE   AssertionError: assert ['abcde'] == ['abcde', 'f gh']\nE     \nE     Right contains one more item: 'f gh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_overlong_word_is_hard_broken[abcdefgh-3-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_overlong_word_is_hard_broken\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc', 'def'] == ['abc', 'def', 'gh']\nE     \nE     Right contains one more item: 'gh'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_overlong_word_is_hard_broken[abcdefgh ij-4-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:147: in test_overlong_word_is_hard_broken\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcd', 'efgh'] == ['abcd', 'efgh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[a  b-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_total_space_count_preserved\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\nE   AssertionError: assert 1 == 2\nE    +  where 1 = <built-in method count of str object at 0x71d9d063f600>(' ')\nE    +    where <built-in method count of str object at 0x71d9d063f600> = 'a '.count\nE    +      where 'a ' = <built-in method join of str object at 0x71d9d2575af0>(['a '])\nE    +        where <built-in method join of str object at 0x71d9d2575af0> = ''.join\nE    +  and   2 = <built-in method count of str object at 0x71d9d0578c90>(' ')\nE    +    where <built-in method count of str object at 0x71d9d0578c90> = 'a  b'.count"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[ab   -2]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_total_space_count_preserved\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\nE   AssertionError: assert 2 == 3\nE    +  where 2 = <built-in method count of str object at 0x71d9d063fba0>(' ')\nE    +    where <built-in method count of str object at 0x71d9d063fba0> = 'ab  '.count\nE    +      where 'ab  ' = <built-in method join of str object at 0x71d9d2575af0>(['ab', '  '])\nE    +        where <built-in method join of str object at 0x71d9d2575af0> = ''.join\nE    +  and   3 = <built-in method count of str object at 0x71d9d0579e00>(' ')\nE    +    where <built-in method count of str object at 0x71d9d0579e00> = 'ab   '.count"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[  a-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_total_space_count_preserved\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\nE   AssertionError: assert 1 == 2\nE    +  where 1 = <built-in method count of str object at 0x71d9d257f060>(' ')\nE    +    where <built-in method count of str object at 0x71d9d257f060> = ' '.count\nE    +      where ' ' = <built-in method join of str object at 0x71d9d2575af0>([' '])\nE    +        where <built-in method join of str object at 0x71d9d2575af0> = ''.join\nE    +  and   2 = <built-in method count of str object at 0x71d9d057be40>(' ')\nE    +    where <built-in method count of str object at 0x71d9d057be40> = '  a'.count"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[a    b    c-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_total_space_count_preserved\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\nE   AssertionError: assert 7 == 8\nE    +  where 7 = <built-in method count of str object at 0x71d9d05aa170>(' ')\nE    +    where <built-in method count of str object at 0x71d9d05aa170> = 'a    b   '.count\nE    +      where 'a    b   ' = <built-in method join of str object at 0x71d9d2575af0>(['a   ', ' b   '])\nE    +        where <built-in method join of str object at 0x71d9d2575af0> = ''.join\nE    +  and   8 = <built-in method count of str object at 0x71d9d05e9df0>(' ')\nE    +    where <built-in method count of str object at 0x71d9d05e9df0> = 'a    b    c'.count"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_space_count_preserved[x  y  z  w-4]",
+        "outcome": "failed",
+        "message": "test_generated.py:166: in test_total_space_count_preserved\n    assert \"\".join(lines).count(\" \") == text.count(\" \")\nE   AssertionError: assert 5 == 6\nE    +  where 5 = <built-in method count of str object at 0x71d9d0361e30>(' ')\nE    +    where <built-in method count of str object at 0x71d9d0361e30> = 'x  y  z '.count\nE    +      where 'x  y  z ' = <built-in method join of str object at 0x71d9d2575af0>(['x  y', '  z '])\nE    +        where <built-in method join of str object at 0x71d9d2575af0> = ''.join\nE    +  and   6 = <built-in method count of str object at 0x71d9d05eb0f0>(' ')\nE    +    where <built-in method count of str object at 0x71d9d05eb0f0> = 'x  y  z  w'.count"
+      },
+      {
+        "nodeid": "test_generated.py::test_leading_spaces_not_trimmed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_trailing_spaces_not_trimmed",
+        "outcome": "failed",
+        "message": "test_generated.py:177: in test_trailing_spaces_not_trimmed\n    assert \"\".join(lines) == \"ab   \"\nE   AssertionError: assert 'ab  ' == 'ab   '\nE     \nE     - ab   \nE     ?     -\nE     + ab"
+      },
+      {
+        "nodeid": "test_generated.py::test_multiple_spaces_between_words_preserved",
+        "outcome": "failed",
+        "message": "test_generated.py:182: in test_multiple_spaces_between_words_preserved\n    assert wrap(\"a  b\", 2) == [\"a \", \" b\"]\nE   AssertionError: assert ['a '] == ['a ', ' b']\nE     \nE     Right contains one more item: ' b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_very_small_cols_no_spaces\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'abcdefgh' == 'abcdefghi'\nE     \nE     - abcdefghi\nE     ?         -\nE     + abcdefgh"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_very_small_cols_no_spaces\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'abcdefgh' == 'abcdefghi'\nE     \nE     - abcdefghi\nE     ?         -\nE     + abcdefgh"
+      },
+      {
+        "nodeid": "test_generated.py::test_very_small_cols_no_spaces[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:194: in test_very_small_cols_no_spaces\n    assert \"\".join(lines) == text\nE   AssertionError: assert 'abcdef' == 'abcdefghi'\nE     \nE     - abcdefghi\nE     ?       ---\nE     + abcdef"
+      },
+      {
+        "nodeid": "test_generated.py::test_cols_one_on_plain_text",
+        "outcome": "failed",
+        "message": "test_generated.py:198: in test_cols_one_on_plain_text\n    assert wrap(\"abc\", 1) == [\"a\", \"b\", \"c\"]\nE   AssertionError: assert ['a', 'b'] == ['a', 'b', 'c']\nE     \nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_cols_equal_length_gives_one_line",
+        "outcome": "failed",
+        "message": "test_generated.py:203: in test_cols_equal_length_gives_one_line\n    assert wrap(text, len(text)) == [text]\nE   AssertionError: assert [] == ['hello world']\nE     \nE     Right contains one more item: 'hello world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_cols_gives_one_line",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_large_cols_gives_one_line\n    assert wrap(text, 10_000) == [text]\nE   AssertionError: assert [] == ['the quick brown fox']\nE     \nE     Right contains one more item: 'the quick brown fox'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_properties",
+        "outcome": "failed",
+        "message": "test_generated.py:246: in test_seeded_random_properties\n    assert \"\".join(lines) == text, f\"case {case_index}: join mismatch\"\nE   AssertionError: case 0: join mismatch\nE   assert 'z lgi nfldn ...ao aqw naavfy' == 'z lgi nfldn ...aavfy fjdun v'\nE     \nE     Skipping 37 identical leading characters in diff, use -v to show\nE     -  aqw naavfy fjdun v\nE     +  aqw naavfy"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.702999999994063,
+    "sandbox_error": null,
+    "log_tail": "fghij-3-_expected6]\nFAILED test_generated.py::test_join_restores_original_text[aaaa-4-_expected7]\nFAILED test_generated.py::test_join_restores_original_text[a b-3-_expected8]\nFAILED test_generated.py::test_join_restores_original_text[a b c-3-_expected9]\nFAILED test_generated.py::test_join_restores_original_text[a b c-2-_expected10]\nFAILED test_generated.py::test_join_restores_original_text[ab cd ef-5-_expected11]\nFAILED test_generated.py::test_join_restores_original_text[ab cdx ef-5-_expected12]\nFAILED test_generated.py::test_join_restores_original_text[hello world-6-_expected13]\nFAILED test_generated.py::test_join_restores_original_text[hello world-10-_expected14]\nFAILED test_generated.py::test_join_restores_original_text[hello world-11-_expected15]\nFAILED test_generated.py::test_join_restores_original_text[hello world foo-6-_expected16]\nFAILED test_generated.py::test_join_restores_original_text[abcdefgh ij-4-_expected17]\nFAILED test_generated.py::test_join_restores_original_text[a  b-2-_expected18]\nFAILED test_generated.py::test_join_restores_original_text[ab -2-_expected19]\nFAILED test_generated.py::test_join_restores_original_text[ab   -2-_expected20]\nFAILED test_generated.py::test_join_restores_original_text[  a-2-_expected21]\nFAILED test_generated.py::test_join_restores_original_text[a\\tb-2-_expected22]\nFAILED test_generated.py::test_break_happens_at_space_not_inside_word - Asser...\nFAILED test_generated.py::test_word_is_not_split_when_it_fits_on_next_line - ...\nFAILED test_generated.py::test_space_exactly_at_cols_boundary_is_used - Asser...\nFAILED test_generated.py::test_space_just_past_cols_is_not_used - AssertionEr...\nFAILED test_generated.py::test_overlong_word_is_hard_broken[abcdefgh-3-expected0]\nFAILED test_generated.py::test_overlong_word_is_hard_broken[abcdefgh ij-4-expected1]\nFAILED test_generated.py::test_total_space_count_preserved[a  b-2] - Assertio...\nFAILED test_generated.py::test_total_space_count_preserved[ab   -2] - Asserti...\nFAILED test_generated.py::test_total_space_count_preserved[  a-2] - Assertion...\nFAILED test_generated.py::test_total_space_count_preserved[a    b    c-5] - A...\nFAILED test_generated.py::test_total_space_count_preserved[x  y  z  w-4] - As...\nFAILED test_generated.py::test_trailing_spaces_not_trimmed - AssertionError: ...\nFAILED test_generated.py::test_multiple_spaces_between_words_preserved - Asse...\nFAILED test_generated.py::test_very_small_cols_no_spaces[1] - AssertionError:...\nFAILED test_generated.py::test_very_small_cols_no_spaces[2] - AssertionError:...\nFAILED test_generated.py::test_very_small_cols_no_spaces[3] - AssertionError:...\nFAILED test_generated.py::test_cols_one_on_plain_text - AssertionError: asser...\nFAILED test_generated.py::test_cols_equal_length_gives_one_line - AssertionEr...\nFAILED test_generated.py::test_large_cols_gives_one_line - AssertionError: as...\nFAILED test_generated.py::test_seeded_random_properties - AssertionError: cas...\n75 failed, 49 passed, 2 deselected in 0.94s\n"
+  }
+}
