@@ -1,0 +1,1880 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_path_lengths`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_path_lengths import shortest_path_lengths`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nAll Shortest Paths\nfloyd-warshall\n\nFloyd-Warshall algorithm implementation.\n\nCalculates the length of the shortest path connecting every ordered pair of nodes in a directed graph.\n\n\n\nInput:\n    n: The number of nodes in the graph. The nodes are assumed to have ids 0..n-1\n    length_by_edge: A dict containing edge length keyed by an ordered pair of node ids\n\nPrecondition:\n    There are no negative-length cycles in the input graph\n\nOutput:\n    A dict containing shortest path length keyed by an ordered pair of node ids\n\n## Source of `shortest_path_lengths.py` (line numbers for reference)\n   1 | \n   2 | from collections import defaultdict\n   3 | \n   4 | def shortest_path_lengths(n, length_by_edge):\n   5 |     length_by_path = defaultdict(lambda: float('inf'))\n   6 |     length_by_path.update({(i, i): 0 for i in range(n)})\n   7 |     length_by_path.update(length_by_edge)\n   8 | \n   9 |     for k in range(n):\n  10 |         for i in range(n):\n  11 |             for j in range(n):\n  12 |                 length_by_path[i, j] = min(\n  13 |                     length_by_path[i, j],\n  14 |                     length_by_path[i, k] + length_by_path[k, j]\n  15 |                 )\n  16 | \n  17 |     return length_by_path\n  18 |\n\n## Static analysis\n- def shortest_path_lengths(n, length_by_edge) (lines 4-17): 0 branch point(s); 4 loop(s)",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom shortest_path_lengths import shortest_path_lengths\n\nINF = float(\"inf\")\n\n\ndef all_pairs(n):\n    return {(i, j) for i in range(n) for j in range(n)}\n\n\ndef expected_table(n, finite):\n    table = {pair: INF for pair in all_pairs(n)}\n    table.update({(i, i): 0 for i in range(n)})\n    table.update(finite)\n    return table\n\n\ndef brute_force(n, edges):\n    \"\"\"Minimum over all simple paths (valid without negative cycles).\"\"\"\n    table = expected_table(n, {})\n    for i, j in itertools.permutations(range(n), 2):\n        others = [v for v in range(n) if v not in (i, j)]\n        for size in range(len(others) + 1):\n            for middle in itertools.permutations(others, size):\n                path = (i,) + middle + (j,)\n                steps = list(zip(path, path[1:]))\n                if all(step in edges for step in steps):\n                    length = sum(edges[step] for step in steps)\n                    table[i, j] = min(table[i, j], length)\n    return table\n\n\ndef test_zero_nodes_gives_empty_result():\n    assert dict(shortest_path_lengths(0, {})) == {}\n\n\ndef test_single_node():\n    assert dict(shortest_path_lengths(1, {})) == {(0, 0): 0}\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 6])\ndef test_no_edges(n):\n    assert dict(shortest_path_lengths(n, {})) == expected_table(n, {})\n\n\ndef test_single_edge_is_directed():\n    result = shortest_path_lengths(2, {(0, 1): 7})\n    assert dict(result) == {(0, 0): 0, (0, 1): 7, (1, 0): INF, (1, 1): 0}\n\n\ndef test_edge_from_higher_to_lower_id():\n    result = shortest_path_lengths(2, {(1, 0): 4})\n    assert dict(result) == {(0, 0): 0, (0, 1): INF, (1, 0): 4, (1, 1): 0}\n\n\ndef test_opposite_edges_keep_own_lengths():\n    result = shortest_path_lengths(2, {(0, 1): 3, (1, 0): 9})\n    assert dict(result) == {(0, 0): 0, (0, 1): 3, (1, 0): 9, (1, 1): 0}\n\n\ndef test_two_step_path():\n    result = shortest_path_lengths(3, {(0, 1): 2, (1, 2): 5})\n    assert dict(result) == expected_table(\n        3, {(0, 1): 2, (1, 2): 5, (0, 2): 7}\n    )\n\n\ndef test_indirect_path_beats_direct_edge():\n    result = shortest_path_lengths(3, {(0, 2): 10, (0, 1): 3, (1, 2): 4})\n    assert result[0, 2] == 7\n\n\ndef test_direct_edge_beats_indirect_path():\n    result = shortest_path_lengths(3, {(0, 2): 6, (0, 1): 3, (1, 2): 4})\n    assert result[0, 2] == 6\n\n\n@pytest.mark.parametrize(\"order\", list(itertools.permutations(range(5))))\ndef test_chain_in_any_node_order(order):\n    weights = [1, 2, 4, 8]\n    edges = {(order[a], order[a + 1]): weights[a] for a in range(4)}\n    finite = {\n        (order[a], order[b]): sum(weights[a:b])\n        for a in range(5)\n        for b in range(a + 1, 5)\n    }\n    result = shortest_path_lengths(5, edges)\n    assert dict(result) == expected_table(5, finite)\n\n\ndef test_directed_cycle():\n    n = 5\n    edges = {(i, (i + 1) % n): 1 for i in range(n)}\n    result = shortest_path_lengths(n, edges)\n    assert dict(result) == {(i, j): (j - i) % n for i, j in all_pairs(n)}\n\n\ndef test_disconnected_components():\n    result = shortest_path_lengths(4, {(0, 1): 1, (2, 3): 2})\n    assert dict(result) == expected_table(4, {(0, 1): 1, (2, 3): 2})\n\n\ndef test_negative_edge_shortens_path():\n    edges = {(0, 1): 5, (1, 2): -3, (0, 2): 4}\n    result = shortest_path_lengths(3, edges)\n    assert dict(result) == expected_table(\n        3, {(0, 1): 5, (1, 2): -3, (0, 2): 2}\n    )\n\n\ndef test_all_negative_acyclic_path():\n    result = shortest_path_lengths(3, {(0, 1): -2, (1, 2): -3})\n    assert result[0, 2] == -5\n    assert result[2, 0] == INF\n\n\ndef test_zero_length_edges_and_cycle():\n    result = shortest_path_lengths(3, {(0, 1): 0, (1, 0): 0, (1, 2): 0})\n    assert dict(result) == expected_table(\n        3, {(0, 1): 0, (1, 0): 0, (0, 2): 0, (1, 2): 0}\n    )\n\n\ndef test_float_lengths():\n    result = shortest_path_lengths(3, {(0, 1): 0.5, (1, 2): 0.25})\n    assert result[0, 2] == 0.75\n\n\ndef test_zero_self_loop():\n    result = shortest_path_lengths(2, {(0, 0): 0, (0, 1): 2})\n    assert dict(result) == expected_table(2, {(0, 1): 2})\n\n\ndef test_result_contains_every_ordered_pair():\n    result = shortest_path_lengths(4, {(0, 1): 1})\n    assert set(result) == all_pairs(4)\n\n\ndef test_input_is_not_modified():\n    edges = {(0, 1): 1, (1, 2): 1, (0, 2): 5}\n    original = dict(edges)\n    shortest_path_lengths(3, edges)\n    assert edges == original\n\n\ndef test_repeated_calls_are_independent():\n    first = shortest_path_lengths(2, {(0, 1): 1})\n    second = shortest_path_lengths(2, {})\n    assert first[0, 1] == 1\n    assert second[0, 1] == INF\n\n\n@pytest.mark.parametrize(\"seed\", range(40))\ndef test_matches_brute_force_on_seeded_graphs(seed):\n    rng = random.Random(seed)\n    n = rng.randint(2, 6)\n    # Potentials allow negative edges while ruling out negative cycles.\n    potential = [rng.randint(-10, 10) for _ in range(n)]\n    edges = {\n        (u, v): rng.randint(0, 20) + potential[u] - potential[v]\n        for u, v in itertools.permutations(range(n), 2)\n        if rng.random() < 0.5\n    }\n    result = shortest_path_lengths(n, edges)\n    assert dict(result) == brute_force(n, edges)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1439,
+    "output_tokens": 3015,
+    "cost_usd": 0.035902,
+    "duration_seconds": 21.64100000000326,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_zero_nodes_gives_empty_result",
+      "test_single_node",
+      "test_no_edges",
+      "test_single_edge_is_directed",
+      "test_edge_from_higher_to_lower_id",
+      "test_opposite_edges_keep_own_lengths",
+      "test_two_step_path",
+      "test_indirect_path_beats_direct_edge",
+      "test_direct_edge_beats_indirect_path",
+      "test_chain_in_any_node_order",
+      "test_directed_cycle",
+      "test_disconnected_components",
+      "test_negative_edge_shortens_path",
+      "test_all_negative_acyclic_path",
+      "test_zero_length_edges_and_cycle",
+      "test_float_lengths",
+      "test_zero_self_loop",
+      "test_result_contains_every_ordered_pair",
+      "test_input_is_not_modified",
+      "test_repeated_calls_are_independent",
+      "test_matches_brute_force_on_seeded_graphs"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_gives_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_from_higher_to_lower_id",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_opposite_edges_keep_own_lengths",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_step_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_indirect_path_beats_direct_edge",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_beats_indirect_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order49]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order51]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order52]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order56]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order57]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order58]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order59]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order60]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order61]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order62]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order63]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order64]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order65]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order66]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order67]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order68]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order69]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order70]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order71]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order72]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order73]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order74]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order76]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order77]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order78]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order79]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order80]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order81]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order82]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order83]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order84]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order85]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order86]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order87]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order88]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order89]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order90]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order91]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order92]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order93]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order94]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order95]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order96]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order97]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order98]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order101]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order102]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order103]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order104]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order105]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order106]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order107]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order108]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order109]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order110]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order111]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order112]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order113]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order114]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order115]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order116]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order117]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order118]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order119]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_directed_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_shortens_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_acyclic_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_length_edges_and_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_lengths",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_self_loop",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_every_ordered_pair",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[39]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.375,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 39%]\n........................................................................ [ 79%]\n.....................................                                    [100%]\n181 passed in 0.82s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_zero_nodes_gives_empty_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_edges[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge_is_directed",
+        "outcome": "failed",
+        "message": "test_generated.py:52: in test_single_edge_is_directed\n    assert dict(result) == {(0, 0): 0, (0, 1): 7, (1, 0): INF, (1, 1): 0}\nE   assert {(0, 0): 0, (... 7, (1, 1): 0} == {(0, 0): 0, (...nf, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 7} != {(1, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_edge_from_higher_to_lower_id",
+        "outcome": "failed",
+        "message": "test_generated.py:57: in test_edge_from_higher_to_lower_id\n    assert dict(result) == {(0, 0): 0, (0, 1): INF, (1, 0): 4, (1, 1): 0}\nE   assert {(0, 0): 0, (... 4, (1, 1): 0} == {(0, 0): 0, (... 4, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_opposite_edges_keep_own_lengths",
+        "outcome": "failed",
+        "message": "test_generated.py:62: in test_opposite_edges_keep_own_lengths\n    assert dict(result) == {(0, 0): 0, (0, 1): 3, (1, 0): 9, (1, 1): 0}\nE   assert {(0, 0): 0, (... 3, (1, 1): 0} == {(0, 0): 0, (... 9, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 3} != {(1, 0): 9}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_step_path",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_two_step_path\n    assert dict(result) == expected_table(\nE   assert {(0, 0): 0, (...1, 0): 2, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 2} != {(1, 0): inf}\nE     {(0, 2): inf} != {(0, 2): 7}\nE     {(2, 1): 5} != {(2, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_indirect_path_beats_direct_edge",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_indirect_path_beats_direct_edge\n    assert result[0, 2] == 7\nE   assert 10 == 7"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_beats_indirect_path",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order0]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(0, 4): inf} != {(0, 4): 15}\nE     {(2, 1): 2} != {(2, 1): inf}\nE     {(4, 3): 8} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order1]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(3, 4): 8} != {(3, 4): inf}\nE     {(2, 1): 2} != {(2, 1): inf}\nE     {(0, 3): inf} != {(0, 3): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order2]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): inf} != {(0, 4): 15}\nE     {(3, 4): inf} != {(3, 4): 12}\nE     {(2, 1): 6} != {(2, 1): inf}\nE     {(3, 1): 2} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order3]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(1, 2): inf} != {(1, 2): 14}\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(4, 3): 4} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order4]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(0, 4): inf} != {(0, 4): 3}\nE     {(2, 1): 6} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order5]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 12} != {(2, 4): inf}\nE     {(0, 4): inf} != {(0, 4): 3}\nE     {(3, 4): 4} != {(3, 4): inf}\nE     {(2, 1): 14} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order6]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(1, 2): 2} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 15}\nE     {(4, 3): 8} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order7]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(1, 2): 2} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(3, 4): 8} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order8]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 7}\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(1, 2): 6} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order9]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 15}\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(2, 1): inf} != {(2, 1): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order10]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 7}\nE     {(1, 2): 6} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 3}\nE     {(4, 3): inf} != {(4, 3): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order11]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 15}\nE     {(1, 2): 14} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 3}\nE     {(3, 4): 4} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order12]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): inf} != {(0, 4): 15}\nE     {(3, 4): inf} != {(3, 4): 14}\nE     {(2, 1): 4} != {(2, 1): inf}\nE     {(4, 2): 8} != {(4, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order13]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(3, 4): inf} != {(3, 4): 6}\nE     {(2, 1): 12} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order14]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 15}\nE     {(3, 4): inf} != {(3, 4): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order15]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 15}\nE     {(1, 2): 12} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 7}\nE     {(3, 4): inf} != {(3, 4): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order16]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 7}\nE     {(0, 4): inf} != {(0, 4): 3}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(4, 3): 2} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order17]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 15}\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order18]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(2, 1): 4} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 14}\nE     {(0, 3): inf} != {(0, 3): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order19]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(2, 1): 12} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 6}\nE     {(3, 1): 4} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order20]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 15, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(4, 3): inf} != {(4, 3): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order21]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 15}\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(1, 2): 12} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order22]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(3, 4): 2} != {(3, 4): inf}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(4, 2): inf} != {(4, 2): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order23]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 6} != {(2, 4): inf}\nE     {(4, 0): 1} != {(4, 0): inf}\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(3, 4): 2} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order24]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(1, 2): inf} != {(1, 2): 3}\nE     {(0, 4): inf} != {(0, 4): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order25]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 3}\nE     {(0, 4): inf} != {(0, 4): 6}\nE     {(3, 4): 8} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order26]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 7}\nE     {(0, 4): inf} != {(0, 4): 14}\nE     {(3, 4): inf} != {(3, 4): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order27]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(1, 2): inf} != {(1, 2): 15}\nE     {(0, 4): inf} != {(0, 4): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order28]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(1, 2): inf} != {(1, 2): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order29]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): inf}\nE     {(2, 4): 12} != {(2, 4): inf}\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(1, 2): inf} != {(1, 2): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order30]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(0, 4): inf} != {(0, 4): 12}\nE     {(2, 1): 1} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order31]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(3, 4): 8} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order32]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 12}\nE     {(2, 1): 1} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order33]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(0, 4): 8} != {(0, 4): inf}\nE     {(2, 1): 1} != {(2, 1): inf}\nE     {(4, 3): 4} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order34]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 4} != {(0, 4): inf}\nE     {(2, 1): 1} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 12}\nE     {(4, 2): 2} != {(4, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order35]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 12} != {(0, 4): inf}\nE     {(3, 4): 4} != {(3, 4): inf}\nE     {(2, 1): 1} != {(2, 1): inf}\nE     {(0, 3): 8} != {(0, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order36]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 7}\nE     {(0, 4): inf} != {(0, 4): 12}\nE     {(3, 4): inf} != {(3, 4): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order37]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(1, 2): inf} != {(1, 2): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order38]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 7} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order39]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 8} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 6}\nE     {(2, 1): 3} != {(2, 1): inf}\nE     {(3, 1): 1} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order40]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): inf} != {(1, 2): 15}\nE     {(0, 4): 4} != {(0, 4): inf}\nE     {(4, 3): 2} != {(4, 3): inf}\nE     {(3, 1): 1} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order41]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 14, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(1, 2): inf} != {(1, 2): 7}\nE     {(0, 4): 12} != {(0, 4): inf}\nE     {(4, 3): 2} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order42]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 7}\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order43]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 15}\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order44]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 7} != {(0, 1): inf}\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(2, 1): 3} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order45]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(4, 0): inf} != {(4, 0): 14}\nE     {(2, 1): 3} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order46]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 7} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 15}\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(3, 4): 2} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order47]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 15} != {(0, 1): inf}\nE     {(2, 4): 6} != {(2, 4): inf}\nE     {(0, 4): 14} != {(0, 4): inf}\nE     {(3, 4): 2} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order48]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(0, 4): inf} != {(0, 4): 14}\nE     {(2, 1): inf} != {(2, 1): 3}\nE     {(4, 3): 8} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order49]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(0, 4): inf} != {(0, 4): 6}\nE     {(3, 4): 8} != {(3, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order50]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(0, 4): inf} != {(0, 4): 14}\nE     {(3, 4): inf} != {(3, 4): 12}\nE     {(2, 1): inf} != {(2, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order51]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 14}\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(0, 4): inf} != {(0, 4): 6}\nE     {(2, 1): inf} != {(2, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order52]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(2, 1): inf} != {(2, 1): 7}\nE     {(4, 3): inf} != {(4, 3): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order53]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(3, 4): 4} != {(3, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order54]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(1, 2): 1} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order55]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(1, 2): 1} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order56]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(1, 2): 1} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order57]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(1, 2): 1} != {(1, 2): inf}\nE     {(0, 4): 8} != {(0, 4): inf}\nE     {(4, 3): 4} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order58]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(1, 2): 1} != {(1, 2): inf}\nE     {(0, 4): 4} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order59]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 14} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(1, 2): 1} != {(1, 2): inf}\nE     {(0, 4): 12} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order60]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(0, 4): inf} != {(0, 4): 12}\nE     {(3, 4): inf} != {(3, 4): 14}\nE     {(2, 1): inf} != {(2, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order61]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 6}\nE     {(2, 1): inf} != {(2, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order62]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 15}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(1, 2): 3} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order63]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 7}\nE     {(1, 2): 3} != {(1, 2): inf}\nE     {(0, 4): 8} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order64]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(0, 4): 4} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 15}\nE     {(4, 3): 2} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order65]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 14, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 3}\nE     {(0, 4): 12} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order66]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 7}\nE     {(4, 3): inf} != {(4, 3): 14}\nE     {(3, 1): 8} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order67]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 15}\nE     {(4, 3): inf} != {(4, 3): 6}\nE     {(4, 1): inf} != {(4, 1): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order68]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(1, 2): 3} != {(1, 2): inf}\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order69]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 14}\nE     {(1, 2): 3} != {(1, 2): inf}\nE     {(4, 3): inf} != {(4, 3): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order70]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(3, 4): 2} != {(3, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 15}\nE     {(3, 1): inf} != {(3, 1): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order71]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(1, 2): 7} != {(1, 2): inf}\nE     {(0, 4): 14} != {(0, 4): inf}\nE     {(3, 4): 2} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order72]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): inf} != {(0, 4): 14}\nE     {(3, 4): inf} != {(3, 4): 15}\nE     {(2, 1): 4} != {(2, 1): inf}\nE     {(3, 1): inf} != {(3, 1): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order73]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(0, 4): inf} != {(0, 4): 6}\nE     {(3, 4): inf} != {(3, 4): 7}\nE     {(2, 1): 12} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order74]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 14}\nE     {(3, 4): inf} != {(3, 4): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order75]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 14}\nE     {(1, 2): 12} != {(1, 2): inf}\nE     {(0, 4): inf} != {(0, 4): 6}\nE     {(3, 4): inf} != {(3, 4): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order76]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 3}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(3, 1): inf} != {(3, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order77]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 1, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(4, 0): 2} != {(4, 0): inf}\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(3, 4): inf} != {(3, 4): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order78]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 6}\nE     {(0, 4): inf} != {(0, 4): 12}\nE     {(3, 4): inf} != {(3, 4): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order79]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(2, 4): 8} != {(2, 4): inf}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(1, 2): inf} != {(1, 2): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order80]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 12}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order81]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 8} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 7}\nE     {(2, 1): 2} != {(2, 1): inf}\nE     {(4, 2): 4} != {(4, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order82]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 14}\nE     {(0, 4): 4} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order83]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 14} != {(0, 1): inf}\nE     {(2, 4): 4} != {(2, 4): inf}\nE     {(0, 4): 12} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order84]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(0, 4): inf} != {(0, 4): 12}\nE     {(3, 4): inf} != {(3, 4): 15}\nE     {(2, 1): inf} != {(2, 1): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order85]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(4, 0): 4} != {(4, 0): inf}\nE     {(3, 4): inf} != {(3, 4): 7}\nE     {(2, 1): inf} != {(2, 1): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order86]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 7, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 14}\nE     {(4, 0): 8} != {(4, 0): inf}\nE     {(1, 2): 2} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order87]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(2, 4): inf} != {(2, 4): 6}\nE     {(1, 2): 2} != {(1, 2): inf}\nE     {(0, 4): 8} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order88]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 4} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 3}\nE     {(2, 1): inf} != {(2, 1): 14}\nE     {(3, 1): inf} != {(3, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order89]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(1, 2): 6} != {(1, 2): inf}\nE     {(0, 4): 12} != {(0, 4): inf}\nE     {(3, 4): inf} != {(3, 4): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order90]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(4, 3): 1} != {(4, 3): inf}\nE     {(3, 1): inf} != {(3, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order91]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 3, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(0, 4): 2} != {(0, 4): inf}\nE     {(4, 3): 1} != {(4, 3): inf}\nE     {(3, 1): inf} != {(3, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order92]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 7, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 12}\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(4, 3): 1} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order93]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 14}\nE     {(2, 1): 4} != {(2, 1): inf}\nE     {(4, 3): 1} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order94]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 7, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(0, 4): 6} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 12}\nE     {(4, 3): 1} != {(4, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order95]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 15, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(2, 4): 2} != {(2, 4): inf}\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(0, 4): 14} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order96]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(2, 1): 4} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 15}\nE     {(4, 1): inf} != {(4, 1): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order97]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(2, 1): 12} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 7}\nE     {(3, 1): 4} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order98]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 14, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 15}\nE     {(3, 1): 8} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order99]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (...0, 3): 6, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 14}\nE     {(1, 2): 12} != {(1, 2): inf}\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order100]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 3}\nE     {(4, 1): inf} != {(4, 1): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order101]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 2, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(0, 4): 1} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 3}\nE     {(4, 1): inf} != {(4, 1): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order102]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 6}\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order103]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 2} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 14}\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(4, 3): inf} != {(4, 3): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order104]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 7}\nE     {(2, 1): 2} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order105]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): inf} != {(4, 0): 15}\nE     {(2, 1): 2} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 7}\nE     {(0, 3): 8} != {(0, 3): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order106]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 7}\nE     {(1, 2): inf} != {(1, 2): 14}\nE     {(4, 3): inf} != {(4, 3): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order107]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 14} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 15}\nE     {(2, 1): 6} != {(2, 1): inf}\nE     {(4, 3): inf} != {(4, 3): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order108]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (..., 3): 12, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 6}\nE     {(4, 3): inf} != {(4, 3): 15}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order109]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 14}\nE     {(4, 3): inf} != {(4, 3): 7}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order110]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (...0, 3): 8, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(1, 2): 2} != {(1, 2): inf}\nE     {(0, 4): 7} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order111]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 8, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(4, 0): inf} != {(4, 0): 15}\nE     {(1, 2): 2} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order112]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 4, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(4, 0): inf} != {(4, 0): 7}\nE     {(2, 1): inf} != {(2, 1): 14}\nE     {(4, 3): inf} != {(4, 3): 3}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order113]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(2, 4): 1} != {(2, 4): inf}\nE     {(4, 0): inf} != {(4, 0): 15}\nE     {(1, 2): 6} != {(1, 2): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order114]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(3, 4): 1} != {(3, 4): inf}\nE     {(2, 1): 8} != {(2, 1): inf}\nE     {(3, 1): inf} != {(3, 1): 6}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order115]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): 8} != {(1, 2): inf}\nE     {(0, 4): 3} != {(0, 4): inf}\nE     {(3, 4): 1} != {(3, 4): inf}\nE     {(3, 1): inf} != {(3, 1): 14}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order116]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 4} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 12}\nE     {(0, 4): 7} != {(0, 4): inf}\nE     {(3, 4): 1} != {(3, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order117]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 12} != {(0, 1): inf}\nE     {(4, 0): inf} != {(4, 0): 15}\nE     {(3, 4): 1} != {(3, 4): inf}\nE     {(2, 1): 4} != {(2, 1): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order118]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 6, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 3} != {(2, 4): inf}\nE     {(0, 4): 7} != {(0, 4): inf}\nE     {(3, 4): 1} != {(3, 4): inf}\nE     {(2, 1): inf} != {(2, 1): 12}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_in_any_node_order[order119]",
+        "outcome": "failed",
+        "message": "test_generated.py:92: in test_chain_in_any_node_order\n    assert dict(result) == expected_table(5, finite)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 14, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 15 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 8} != {(0, 1): inf}\nE     {(2, 4): 3} != {(2, 4): inf}\nE     {(1, 2): 4} != {(1, 2): inf}\nE     {(0, 4): 15} != {(0, 4): inf}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_directed_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:99: in test_directed_cycle\n    assert dict(result) == {(i, j): (j - i) % n for i, j in all_pairs(n)}\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Omitting 11 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): inf} != {(2, 4): 2}\nE     {(0, 4): 1} != {(0, 4): 4}\nE     {(2, 1): 1} != {(2, 1): 4}\nE     {(4, 3): 1} != {(4, 3): 4}...\nE     \nE     ...Full output truncated (11 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_disconnected_components",
+        "outcome": "failed",
+        "message": "test_generated.py:104: in test_disconnected_components\n    assert dict(result) == expected_table(4, {(0, 1): 1, (2, 3): 2})\nE   assert {(0, 0): 0, (... 3): inf, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 14 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 1} != {(1, 0): inf}\nE     {(3, 2): 2} != {(3, 2): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_shortens_path",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_negative_edge_shortens_path\n    assert dict(result) == expected_table(\nE   AssertionError: assert {(0, 0): 0, (...1, 0): 1, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): 5}\nE     {(2, 1): -3} != {(2, 1): inf}\nE     {(1, 1): -6} != {(1, 1): 0}\nE     {(2, 0): 4} != {(2, 0): inf}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_acyclic_path",
+        "outcome": "failed",
+        "message": "test_generated.py:117: in test_all_negative_acyclic_path\n    assert result[0, 2] == -5\nE   assert inf == -5"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_length_edges_and_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:123: in test_zero_length_edges_and_cycle\n    assert dict(result) == expected_table(\nE   assert {(0, 0): 0, (...1, 0): 0, ...} == {(0, 0): 0, (...1, 0): 0, ...}\nE     \nE     Omitting 7 identical items, use -vv to show\nE     Differing items:\nE     {(0, 2): inf} != {(0, 2): 0}\nE     {(2, 1): 0} != {(2, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_lengths",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_float_lengths\n    assert result[0, 2] == 0.75\nE   assert inf == 0.75"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_self_loop",
+        "outcome": "failed",
+        "message": "test_generated.py:135: in test_zero_self_loop\n    assert dict(result) == expected_table(2, {(0, 1): 2})\nE   assert {(0, 0): 0, (... 2, (1, 1): 0} == {(0, 0): 0, (...nf, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 2} != {(1, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_contains_every_ordered_pair",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -58,... 3): -85, ...} == {(0, 0): 0, (...0, 3): 3, ...}\nE     \nE     Differing items:\nE     {(4, 0): -253} != {(4, 0): 25}\nE     {(3, 4): -168} != {(3, 4): inf}\nE     {(4, 3): -280} != {(4, 3): 16}\nE     {(3, 1): -206} != {(3, 1): 18}\nE     {(0, 2): -55} != {(0, 2): 21}...\nE     \nE     ...Full output truncated (21 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (..., 0): 16, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 16} != {(0, 1): 30}\nE     {(2, 1): -6} != {(2, 1): 25}\nE     {(1, 1): -12} != {(1, 1): 0}\nE     {(2, 0): 22} != {(2, 0): inf}\nE     {(1, 0): 16} != {(1, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (... 5, (1, 1): 0} == {(0, 0): 0, (...nf, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 5} != {(1, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -2, ..., 0): -7, ...} == {(0, 0): 0, (..., 0): -1, ...}\nE     \nE     Differing items:\nE     {(0, 1): -3} != {(0, 1): 20}\nE     {(1, 2): -6} != {(1, 2): 31}\nE     {(2, 1): -10} != {(2, 1): 2}\nE     {(0, 0): -2} != {(0, 0): 0}\nE     {(1, 1): -4} != {(1, 1): 0}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...1, 0): 1, ...} == {(0, 0): 0, (..., 0): 12, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 1} != {(0, 1): 8}\nE     {(2, 1): -8} != {(2, 1): 14}\nE     {(1, 1): -16} != {(1, 1): 0}\nE     {(2, 0): 9} != {(2, 0): 20}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -22,... 3): -10, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -43} != {(4, 0): 1}\nE     {(3, 4): -7} != {(3, 4): 22}\nE     {(4, 3): -31} != {(4, 3): -4}\nE     {(3, 1): -26} != {(3, 1): 12}...\nE     \nE     ...Full output truncated (30 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -6, ... 3): -29, ...} == {(0, 0): 0, (...0, 3): 1, ...}\nE     \nE     Omitting 7 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -107} != {(4, 0): -1}\nE     {(3, 4): -78} != {(3, 4): 27}\nE     {(4, 3): -130} != {(4, 3): 0}\nE     {(3, 1): -93} != {(3, 1): -11}...\nE     \nE     ...Full output truncated (26 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -20,... 3): -34, ...} == {(0, 0): 0, (..., 3): 19, ...}\nE     \nE     Differing items:\nE     {(0, 1): -28} != {(0, 1): 9}\nE     {(1, 2): -30} != {(1, 2): -6}\nE     {(2, 1): -54} != {(2, 1): 15}\nE     {(0, 0): -20} != {(0, 0): 0}\nE     {(3, 1): -66} != {(3, 1): 3}...\nE     \nE     ...Full output truncated (12 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -14,... 0): -15, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): -1} != {(0, 1): 0}\nE     {(1, 2): -8} != {(1, 2): inf}\nE     {(2, 1): -22} != {(2, 1): -7}\nE     {(0, 0): -14} != {(0, 0): 0}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -38,... 3): -41, ...} == {(0, 0): 0, (..., 3): 34, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -107} != {(4, 0): -7}\nE     {(3, 4): -66} != {(3, 4): 28}\nE     {(4, 3): -110} != {(4, 3): 6}\nE     {(3, 1): -65} != {(3, 1): 26}...\nE     \nE     ...Full output truncated (21 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -6, ... 3): -11, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -27} != {(4, 0): 19}\nE     {(3, 4): -16} != {(3, 4): 27}\nE     {(4, 3): -32} != {(4, 3): 0}\nE     {(3, 1): -30} != {(3, 1): 5}...\nE     \nE     ...Full output truncated (32 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 17, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 11 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 14} != {(0, 1): 19}\nE     {(4, 0): 8} != {(4, 0): 36}\nE     {(1, 2): 4} != {(1, 2): 36}\nE     {(3, 4): 25} != {(3, 4): 5}...\nE     \nE     ...Full output truncated (11 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): -5, ...} == {(0, 0): 0, (..., 3): 30, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 0} != {(4, 0): 28}\nE     {(3, 4): -9} != {(3, 4): 3}\nE     {(4, 3): -15} != {(4, 3): 21}\nE     {(3, 1): 0} != {(3, 1): 10}...\nE     \nE     ...Full output truncated (19 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -4, ... 3): -12, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Differing items:\nE     {(0, 1): -6} != {(0, 1): inf}\nE     {(1, 2): -9} != {(1, 2): 2}\nE     {(2, 1): -19} != {(2, 1): inf}\nE     {(0, 0): -4} != {(0, 0): 0}\nE     {(3, 1): -24} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (12 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (... 9, (1, 1): 0} == {(0, 0): 0, (... 9, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 9} != {(0, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -26,... 0): -25, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Differing items:\nE     {(0, 1): -17} != {(0, 1): -9}\nE     {(1, 2): -12} != {(1, 2): inf}\nE     {(2, 1): -20} != {(2, 1): -4}\nE     {(0, 0): -26} != {(0, 0): 0}\nE     {(1, 1): -8} != {(1, 1): 0}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 9, ...}\nE     \nE     Omitting 8 identical items, use -vv to show\nE     Differing items:\nE     {(1, 2): 5} != {(1, 2): 23}\nE     {(0, 3): 2} != {(0, 3): 9}\nE     {(2, 0): 5} != {(2, 0): 14}\nE     {(3, 0): 2} != {(3, 0): 11}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 9, ...} == {(0, 0): 0, (..., 3): 17, ...}\nE     \nE     Omitting 12 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 7} != {(4, 0): 8}\nE     {(3, 4): 17} != {(3, 4): 33}\nE     {(4, 3): 17} != {(4, 3): 25}\nE     {(5, 4): 11} != {(5, 4): 29}...\nE     \nE     ...Full output truncated (21 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[18]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (...1, 0): 4, ...} == {(0, 0): 0, (..., 0): 20, ...}\nE     \nE     Omitting 5 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 4} != {(1, 0): 20}\nE     {(0, 2): 5} != {(0, 2): 16}\nE     {(1, 2): 1} != {(1, 2): 12}\nE     {(2, 0): 5} != {(2, 0): 10}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[19]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (... 3, (1, 1): 0} == {(0, 0): 0, (... 3, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 3} != {(0, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (...1, 0): 6, ...} == {(0, 0): 0, (..., 0): 24, ...}\nE     \nE     Omitting 5 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 6} != {(0, 1): inf}\nE     {(1, 0): 6} != {(1, 0): 24}\nE     {(0, 2): 5} != {(0, 2): inf}\nE     {(1, 2): 1} != {(1, 2): 19}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[21]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (...1, 0): 6, ...} == {(0, 0): 0, (..., 0): 16, ...}\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 6} != {(1, 0): 16}\nE     {(0, 2): 7} != {(0, 2): 15}\nE     {(2, 1): 9} != {(2, 1): 13}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[22]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): -18,..., 0): 18, ...} == {(0, 0): 0, (... 0): inf, ...}\nE     \nE     Omitting 5 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 18} != {(1, 0): inf}\nE     {(1, 2): 27} != {(1, 2): inf}\nE     {(2, 0): -9} != {(2, 0): inf}\nE     {(0, 0): -18} != {(0, 0): 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[23]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -20,..., 3): -7, ...} == {(0, 0): 0, (..., 3): -7, ...}\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): -1} != {(0, 1): 18}\nE     {(1, 2): 16} != {(1, 2): 2}\nE     {(2, 1): 16} != {(2, 1): 36}\nE     {(0, 0): -20} != {(0, 0): 0}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[24]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -261...): -2938, ...} == {(0, 0): 0, (..., 3): 31, ...}\nE     \nE     Differing items:\nE     {(4, 0): -7831} != {(4, 0): -11}\nE     {(3, 4): -4893} != {(3, 4): 19}\nE     {(4, 3): -8155} != {(4, 3): 5}\nE     {(3, 1): -6213} != {(3, 1): 10}\nE     {(0, 2): -2669} != {(0, 2): 31}...\nE     \nE     ...Full output truncated (21 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[25]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -4, ..., 3): -2, ...} == {(0, 0): 0, (..., 3): -2, ...}\nE     \nE     Omitting 13 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 18} != {(2, 4): inf}\nE     {(0, 4): 20} != {(0, 4): -2}\nE     {(2, 1): 14} != {(2, 1): inf}\nE     {(4, 3): 16} != {(4, 3): 18}...\nE     \nE     ...Full output truncated (9 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[26]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (..., 0): 26, ...} == {(0, 0): 0, (..., 0): 26, ...}\nE     \nE     Omitting 6 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 26} != {(0, 1): inf}\nE     {(1, 2): inf} != {(1, 2): 28}\nE     {(2, 0): 2} != {(2, 0): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[27]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 17, ...} == {(0, 0): 0, (..., 3): 25, ...}\nE     \nE     Omitting 14 identical items, use -vv to show\nE     Differing items:\nE     {(2, 4): 12} != {(2, 4): 21}\nE     {(4, 0): 13} != {(4, 0): inf}\nE     {(2, 1): 5} != {(2, 1): 34}\nE     {(4, 3): 4} != {(4, 3): 12}...\nE     \nE     ...Full output truncated (8 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[28]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (...17, (1, 1): 0} == {(0, 0): 0, (...17, (1, 1): 0}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 17} != {(0, 1): inf}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[29]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -32,... 3): -16, ...} == {(0, 0): 0, (... 3): -16, ...}\nE     \nE     Omitting 12 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): 7} != {(4, 0): 11}\nE     {(4, 3): 23} != {(4, 3): -5}\nE     {(3, 1): 11} != {(3, 1): 16}\nE     {(5, 4): 30} != {(5, 4): 26}...\nE     \nE     ...Full output truncated (21 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[30]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -2, ...0, 3): 2, ...} == {(0, 0): 0, (...0, 3): 4, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -5} != {(4, 0): inf}\nE     {(3, 4): 5} != {(3, 4): inf}\nE     {(4, 3): -1} != {(4, 3): 10}\nE     {(3, 1): -6} != {(3, 1): inf}...\nE     \nE     ...Full output truncated (29 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[31]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): -22,..., (1, 1): -44} == {(0, 0): 0, (...11, (1, 1): 0}\nE     \nE     Differing items:\nE     {(0, 1): -33} != {(0, 1): inf}\nE     {(1, 0): -55} != {(1, 0): -11}\nE     {(1, 1): -44} != {(1, 1): 0}\nE     {(0, 0): -22} != {(0, 0): 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[32]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): -2, ...5, (1, 1): -4} == {(0, 0): 0, (...-1, (1, 1): 0}\nE     \nE     Differing items:\nE     {(0, 1): -3} != {(0, 1): 9}\nE     {(1, 0): -5} != {(1, 0): -1}\nE     {(1, 1): -4} != {(1, 1): 0}\nE     {(0, 0): -2} != {(0, 0): 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[33]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 22, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 16 identical items, use -vv to show\nE     Differing items:\nE     {(3, 4): 29} != {(3, 4): inf}\nE     {(4, 3): 29} != {(4, 3): 25}\nE     {(3, 1): 21} != {(3, 1): inf}\nE     {(5, 4): 6} != {(5, 4): inf}...\nE     \nE     ...Full output truncated (17 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[34]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -169...): -1720, ...} == {(0, 0): 0, (..., 3): 17, ...}\nE     \nE     Differing items:\nE     {(4, 0): -4008} != {(4, 0): -8}\nE     {(3, 4): -1928} != {(3, 4): 20}\nE     {(4, 3): -4036} != {(4, 3): 9}\nE     {(3, 1): -3823} != {(3, 1): 1}\nE     {(5, 4): -5270} != {(5, 4): 18}...\nE     \nE     ...Full output truncated (32 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[35]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (... 3): -13, ...} == {(0, 0): 0, (... 3): inf, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -70} != {(4, 0): 34}\nE     {(3, 4): -43} != {(3, 4): 6}\nE     {(4, 3): -93} != {(4, 3): 19}\nE     {(3, 1): -77} != {(3, 1): 10}...\nE     \nE     ...Full output truncated (32 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[36]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (..., 3): 21, ...} == {(0, 0): 0, (..., 3): 19, ...}\nE     \nE     Omitting 8 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): -7} != {(0, 1): 21}\nE     {(2, 1): -7} != {(2, 1): 24}\nE     {(1, 1): -14} != {(1, 1): 0}\nE     {(0, 3): 21} != {(0, 3): 19}...\nE     \nE     ...Full output truncated (5 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[37]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): -76,... 3): -55, ...} == {(0, 0): 0, (...0, 3): 7, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(4, 0): -290} != {(4, 0): 5}\nE     {(3, 4): -101} != {(3, 4): 31}\nE     {(4, 3): -269} != {(4, 3): 3}\nE     {(3, 1): -251} != {(3, 1): 13}...\nE     \nE     ...Full output truncated (32 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[38]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   AssertionError: assert {(0, 0): 0, (...0, 3): 5, ...} == {(0, 0): 0, (..., 3): 17, ...}\nE     \nE     Omitting 13 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): 9} != {(0, 1): 29}\nE     {(2, 4): 10} != {(2, 4): 8}\nE     {(1, 2): 11} != {(1, 2): 19}\nE     {(0, 4): 5} != {(0, 4): 9}...\nE     \nE     ...Full output truncated (9 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_brute_force_on_seeded_graphs[39]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_matches_brute_force_on_seeded_graphs\n    assert dict(result) == brute_force(n, edges)\nE   assert {(0, 0): 0, (...1, 0): 8, ...} == {(0, 0): 0, (..., 0): 12, ...}\nE     \nE     Omitting 8 identical items, use -vv to show\nE     Differing items:\nE     {(1, 0): 8} != {(1, 0): 12}\nE     Use -v to get more diff"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.0310000000026776,
+    "sandbox_error": null,
+    "log_tail": "est_matches_brute_force_on_seeded_graphs[3] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[4] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[5] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[6] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[7] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[8] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[9] - Asse...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[10] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[11] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[12] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[13] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[14] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[15] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[16] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[17] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[18] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[19] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[20] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[21] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[22] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[23] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[24] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[25] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[26] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[27] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[28] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[29] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[30] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[31] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[32] - ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[33] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[34] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[35] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[36] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[37] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[38] - Ass...\nFAILED test_generated.py::test_matches_brute_force_on_seeded_graphs[39] - ass...\n172 failed, 9 passed in 2.69s\n"
+  }
+}

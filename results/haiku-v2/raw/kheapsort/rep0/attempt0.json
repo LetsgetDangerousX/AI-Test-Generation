@@ -1,0 +1,1523 @@
+{
+  "prompt": "Write a pytest test file for the Python module `kheapsort`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from kheapsort import kheapsort`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nK-Heapsort\nk-heapsort\n\nSorts an almost-sorted array, wherein every element is no more than k units from its sorted position, in O(n log k) time.\n\nInput:\n    arr: A list of ints\n    k: an int indicating the maximum displacement of an element in arr from its final sorted location\n\nPreconditions:\n    The elements of arr are unique.\n    Each element in arr is at most k places from its sorted position.\n\nOutput:\n    A generator that yields the elements of arr in sorted order\n\nExample:\n    >>> list(kheapsort([3, 2, 1, 5, 4], 2))\n    [1, 2, 3, 4, 5]\n    >>> list(kheapsort([5, 4, 3, 2, 1], 4))\n    [1, 2, 3, 4, 5]\n    >>> list(kheapsort([1, 2, 3, 4, 5], 0))\n    [1, 2, 3, 4, 5]\n\n## Source of `kheapsort.py` (line numbers for reference)\n   1 | \n   2 | def kheapsort(arr, k):\n   3 |     import heapq\n   4 | \n   5 |     heap = arr[:k]\n   6 |     heapq.heapify(heap)\n   7 | \n   8 |     for x in arr[k:]:\n   9 |         yield heapq.heappushpop(heap, x)\n  10 | \n  11 |     while heap:\n  12 |         yield heapq.heappop(heap)\n  13 |\n\n## Static analysis\n- def kheapsort(arr, k) (lines 2-12): 0 branch point(s); 2 loop(s); generator (returns an iterator; use list(...) to compare)",
+  "response": {
+    "text": "```python\nimport inspect\nimport random\n\nimport pytest\n\nfrom kheapsort import kheapsort\n\n\ndef _is_k_almost_sorted(arr, k):\n    \"\"\"Return True if every element is at most k places from its sorted position.\"\"\"\n    sorted_arr = sorted(arr)\n    target = {v: i for i, v in enumerate(sorted_arr)}\n    return all(abs(i - target[v]) <= k for i, v in enumerate(arr))\n\n\ndef _almost_sorted(n, k, seed, offset=0, scale=1):\n    \"\"\"Build a deterministic k-almost-sorted list of n unique ints.\n\n    The sorted values are shuffled within consecutive blocks of size k+1,\n    so every element stays within k places of its sorted position.\n    \"\"\"\n    rng = random.Random(seed)\n    base = [offset + i * scale for i in range(n)]\n    result = []\n    for start in range(0, n, k + 1):\n        block = base[start:start + k + 1]\n        rng.shuffle(block)\n        result.extend(block)\n    assert _is_k_almost_sorted(result, k)\n    return result\n\n\n# ---------------------------------------------------------------------------\n# Examples from the specification\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"arr, k, expected\",\n    [\n        ([3, 2, 1, 5, 4], 2, [1, 2, 3, 4, 5]),\n        ([5, 4, 3, 2, 1], 4, [1, 2, 3, 4, 5]),\n        ([1, 2, 3, 4, 5], 0, [1, 2, 3, 4, 5]),\n    ],\n)\ndef test_spec_examples(arr, k, expected):\n    assert list(kheapsort(arr, k)) == expected\n\n\n# ---------------------------------------------------------------------------\n# Trivial and boundary inputs\n# ---------------------------------------------------------------------------\n\ndef test_empty_list_k_zero_yields_nothing():\n    assert list(kheapsort([], 0)) == []\n\n\ndef test_empty_list_positive_k_yields_nothing():\n    assert list(kheapsort([], 3)) == []\n\n\n@pytest.mark.parametrize(\"k\", [0, 1, 2, 100])\ndef test_single_element(k):\n    assert list(kheapsort([42], k)) == [42]\n\n\ndef test_single_negative_element():\n    assert list(kheapsort([-7], 0)) == [-7]\n\n\ndef test_two_elements_swapped_k_one():\n    assert list(kheapsort([2, 1], 1)) == [1, 2]\n\n\ndef test_two_elements_sorted_k_one():\n    assert list(kheapsort([1, 2], 1)) == [1, 2]\n\n\ndef test_k_zero_sorted_input_is_identity():\n    arr = [10, 20, 30, 40, 50, 60]\n    assert list(kheapsort(arr, 0)) == [10, 20, 30, 40, 50, 60]\n\n\ndef test_k_equal_to_length_sorts_fully():\n    arr = [9, 4, 7, 1, 8]\n    assert list(kheapsort(arr, len(arr))) == [1, 4, 7, 8, 9]\n\n\ndef test_k_greater_than_length_sorts_fully():\n    arr = [9, 4, 7, 1, 8]\n    assert list(kheapsort(arr, 50)) == [1, 4, 7, 8, 9]\n\n\ndef test_k_one_less_than_length_reverse_input():\n    arr = [5, 4, 3, 2, 1]\n    assert list(kheapsort(arr, len(arr) - 1)) == [1, 2, 3, 4, 5]\n\n\ndef test_k_equal_length_minus_one_with_min_at_end():\n    arr = [6, 5, 4, 3, 2, 1]\n    assert list(kheapsort(arr, 5)) == [1, 2, 3, 4, 5, 6]\n\n\n# ---------------------------------------------------------------------------\n# Exact displacement boundary: element must move exactly k places\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", [1, 2, 3, 4, 5])\ndef test_maximum_displacement_at_front(k):\n    # Smallest element sits k places after its sorted position at the front.\n    arr = list(range(2, k + 2)) + [1] + []\n    # arr = [2, 3, ..., k+1, 1]; the 1 must move from index k to index 0,\n    # which is a displacement of k.\n    assert len(arr) == k + 1\n    assert list(kheapsort(arr, k)) == sorted(arr)\n\n\n@pytest.mark.parametrize(\"k\", [1, 2, 3, 4, 5])\ndef test_maximum_displacement_at_end(k):\n    # Largest element sits k places before its sorted position at the end.\n    arr = [k + 1] + list(range(1, k + 1))\n    assert _is_k_almost_sorted(arr, k)\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\n\n\ndef test_displacement_exactly_k_small_case():\n    arr = [4, 1, 2, 3, 0]\n    # Element 0 at index 4 must move to index 0: displacement 4.\n    assert list(kheapsort(arr, 4)) == [0, 1, 2, 3, 4]\n\n\ndef test_displacement_exactly_k_with_k_three():\n    arr = [3, 0, 1, 2, 4, 5]\n    assert list(kheapsort(arr, 3)) == [0, 1, 2, 3, 4, 5]\n\n\n# ---------------------------------------------------------------------------\n# Generated k-almost-sorted inputs (fixed seeds)\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", [0, 1, 2, 3, 5, 10])\n@pytest.mark.parametrize(\"n\", [1, 2, 5, 20, 100])\n@pytest.mark.parametrize(\"seed\", [0, 1, 2])\ndef test_generated_k_almost_sorted_matches_sorted(n, k, seed):\n    arr = _almost_sorted(n, k, seed)\n    assert list(kheapsort(arr, k)) == sorted(arr)\n\n\n@pytest.mark.parametrize(\"k\", [1, 3, 7])\n@pytest.mark.parametrize(\"seed\", [11, 12])\ndef test_generated_inputs_with_negative_values(k, seed):\n    arr = _almost_sorted(30, k, seed, offset=-500, scale=3)\n    assert list(kheapsort(arr, k)) == sorted(arr)\n\n\n@pytest.mark.parametrize(\"k\", [2, 4])\ndef test_generated_inputs_with_large_values(k):\n    arr = _almost_sorted(25, k, seed=7, offset=10**12, scale=10**6)\n    assert list(kheapsort(arr, k)) == sorted(arr)\n\n\ndef test_generated_input_with_k_larger_than_needed():\n    # Declared k is larger than the true displacement; output must still be sorted.\n    arr = _almost_sorted(40, 2, seed=5)\n    assert list(kheapsort(arr, 10)) == sorted(arr)\n\n\n# ---------------------------------------------------------------------------\n# Output properties\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"k\", [0, 1, 4])\ndef test_output_is_permutation_of_input(k):\n    arr = _almost_sorted(50, k, seed=3)\n    out = list(kheapsort(arr, k))\n    assert len(out) == len(arr)\n    assert sorted(out) == sorted(arr)\n\n\ndef test_returns_generator_object():\n    gen = kheapsort([3, 2, 1], 2)\n    assert inspect.isgenerator(gen)\n\n\ndef test_generator_is_lazy_and_does_not_validate_on_creation():\n    # Calling the generator function must not run the body yet.\n    gen = kheapsort(None, 0)\n    assert inspect.isgenerator(gen)\n\n\ndef test_first_item_is_minimum_of_first_k_plus_one():\n    arr = [9, 8, 7, 1, 2, 3]\n    gen = kheapsort(arr, 2)\n    assert next(gen) == 7\n\n\ndef test_first_item_k_zero_is_first_element():\n    arr = [2, 5, 9]\n    gen = kheapsort(arr, 0)\n    assert next(gen) == 2\n\n\ndef test_generator_yields_one_at_a_time_in_order():\n    gen = kheapsort([3, 2, 1, 5, 4], 2)\n    assert [next(gen) for _ in range(5)] == [1, 2, 3, 4, 5]\n    with pytest.raises(StopIteration):\n        next(gen)\n\n\ndef test_exhausted_generator_stays_exhausted():\n    gen = kheapsort([2, 1], 1)\n    assert list(gen) == [1, 2]\n    assert list(gen) == []\n\n\ndef test_input_list_is_not_mutated():\n    arr = [3, 2, 1, 5, 4]\n    snapshot = list(arr)\n    list(kheapsort(arr, 2))\n    assert arr == snapshot\n\n\ndef test_input_list_not_mutated_with_large_k():\n    arr = [5, 4, 3, 2, 1]\n    snapshot = list(arr)\n    list(kheapsort(arr, 10))\n    assert arr == snapshot\n\n\ndef test_independent_generators_on_same_list():\n    arr = [4, 3, 2, 1, 0]\n    g1 = kheapsort(arr, 4)\n    g2 = kheapsort(arr, 4)\n    assert next(g1) == 0\n    assert list(g2) == [0, 1, 2, 3, 4]\n    assert list(g1) == [1, 2, 3, 4]\n\n\ndef test_repeated_calls_give_same_result():\n    arr = _almost_sorted(30, 4, seed=9)\n    assert list(kheapsort(arr, 4)) == list(kheapsort(arr, 4))\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_none_input_raises_type_error_on_iteration():\n    with pytest.raises(TypeError):\n        list(kheapsort(None, 0))\n\n\ndef test_float_k_raises_type_error_on_iteration():\n    with pytest.raises(TypeError):\n        list(kheapsort([1, 2, 3], 1.5))\n\n\ndef test_string_k_raises_type_error_on_iteration():\n    with pytest.raises(TypeError):\n        list(kheapsort([1, 2, 3], \"2\"))\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1457,
+    "output_tokens": 6195,
+    "cost_usd": 0.0033887,
+    "duration_seconds": 26.702999999994063,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_examples",
+      "test_empty_list_k_zero_yields_nothing",
+      "test_empty_list_positive_k_yields_nothing",
+      "test_single_element",
+      "test_single_negative_element",
+      "test_two_elements_swapped_k_one",
+      "test_two_elements_sorted_k_one",
+      "test_k_zero_sorted_input_is_identity",
+      "test_k_equal_to_length_sorts_fully",
+      "test_k_greater_than_length_sorts_fully",
+      "test_k_one_less_than_length_reverse_input",
+      "test_k_equal_length_minus_one_with_min_at_end",
+      "test_maximum_displacement_at_front",
+      "test_maximum_displacement_at_end",
+      "test_displacement_exactly_k_small_case",
+      "test_displacement_exactly_k_with_k_three",
+      "test_generated_k_almost_sorted_matches_sorted",
+      "test_generated_inputs_with_negative_values",
+      "test_generated_inputs_with_large_values",
+      "test_generated_input_with_k_larger_than_needed",
+      "test_output_is_permutation_of_input",
+      "test_returns_generator_object",
+      "test_generator_is_lazy_and_does_not_validate_on_creation",
+      "test_first_item_is_minimum_of_first_k_plus_one",
+      "test_first_item_k_zero_is_first_element",
+      "test_generator_yields_one_at_a_time_in_order",
+      "test_exhausted_generator_stays_exhausted",
+      "test_input_list_is_not_mutated",
+      "test_input_list_not_mutated_with_large_k",
+      "test_independent_generators_on_same_list",
+      "test_repeated_calls_give_same_result",
+      "test_none_input_raises_type_error_on_iteration",
+      "test_float_k_raises_type_error_on_iteration",
+      "test_string_k_raises_type_error_on_iteration"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr0-2-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr1-4-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr2-0-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_k_zero_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_positive_k_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_negative_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_swapped_k_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_sorted_k_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_sorted_input_is_identity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equal_to_length_sorts_fully",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_greater_than_length_sorts_fully",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_one_less_than_length_reverse_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equal_length_minus_one_with_min_at_end",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_exactly_k_small_case",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_exactly_k_with_k_three",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_large_values[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_large_values[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_input_with_k_larger_than_needed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator_object",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_is_lazy_and_does_not_validate_on_creation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_item_is_minimum_of_first_k_plus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_item_k_zero_is_first_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_yields_one_at_a_time_in_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated_with_large_k",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_generators_on_same_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_k_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_k_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.75,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 50%]\n........................................................................ [100%]\n144 passed in 0.74s\n"
+  },
+  "coverage": {
+    "num_statements": 8,
+    "covered_lines": 8,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr0-2-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:46: in test_spec_examples\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 2, 1, 3, 3, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 2 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr1-4-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:46: in test_spec_examples\n    assert list(kheapsort(arr, k)) == expected\nE   assert [2, 3, 3, 2, 1, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_examples[arr2-0-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_k_zero_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_positive_k_yields_nothing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_single_element\n    assert list(kheapsort([42], k)) == [42]\nE   assert [42, 42] == [42]\nE     \nE     Left contains one more item: 42\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_single_element\n    assert list(kheapsort([42], k)) == [42]\nE   assert [42, 42] == [42]\nE     \nE     Left contains one more item: 42\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element[100]",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_single_element\n    assert list(kheapsort([42], k)) == [42]\nE   assert [42, 42] == [42]\nE     \nE     Left contains one more item: 42\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_negative_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_swapped_k_one",
+        "outcome": "failed",
+        "message": "test_generated.py:71: in test_two_elements_swapped_k_one\n    assert list(kheapsort([2, 1], 1)) == [1, 2]\nE   assert [2, 1, 2] == [1, 2]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_two_elements_sorted_k_one",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_two_elements_sorted_k_one\n    assert list(kheapsort([1, 2], 1)) == [1, 2]\nE   assert [1, 1, 2] == [1, 2]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_zero_sorted_input_is_identity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equal_to_length_sorts_fully",
+        "outcome": "failed",
+        "message": "test_generated.py:85: in test_k_equal_to_length_sorts_fully\n    assert list(kheapsort(arr, len(arr))) == [1, 4, 7, 8, 9]\nE   assert [1, 4, 4, 1, 7, 7, ...] == [1, 4, 7, 8, 9]\nE     \nE     At index 2 diff: 4 != 7\nE     Left contains 5 more items, first extra item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_greater_than_length_sorts_fully",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_k_greater_than_length_sorts_fully\n    assert list(kheapsort(arr, 50)) == [1, 4, 7, 8, 9]\nE   assert [1, 4, 4, 1, 7, 7, ...] == [1, 4, 7, 8, 9]\nE     \nE     At index 2 diff: 4 != 7\nE     Left contains 5 more items, first extra item: 7\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_one_less_than_length_reverse_input",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_k_one_less_than_length_reverse_input\n    assert list(kheapsort(arr, len(arr) - 1)) == [1, 2, 3, 4, 5]\nE   assert [2, 3, 3, 2, 1, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_k_equal_length_minus_one_with_min_at_end",
+        "outcome": "failed",
+        "message": "test_generated.py:100: in test_k_equal_length_minus_one_with_min_at_end\n    assert list(kheapsort(arr, 5)) == [1, 2, 3, 4, 5, 6]\nE   assert [2, 3, 4, 3, 2, 1, ...] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 5 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_maximum_displacement_at_front\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [2, 1, 2] == [1, 2]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_maximum_displacement_at_front\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [2, 2, 1, 3, 3] == [1, 2, 3]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_maximum_displacement_at_front\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [2, 2, 3, 1, 3, 4, ...] == [1, 2, 3, 4]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_maximum_displacement_at_front\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [2, 2, 3, 3, 1, 4, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 4 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_front[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:114: in test_maximum_displacement_at_front\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [2, 2, 3, 3, 4, 1, ...] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains 5 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_maximum_displacement_at_end\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\nE   assert [2, 1, 2] == [1, 2]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_maximum_displacement_at_end\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\nE   assert [1, 1, 2, 3, 3] == [1, 2, 3]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_maximum_displacement_at_end\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\nE   assert [1, 1, 2, 2, 3, 4, ...] == [1, 2, 3, 4]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_maximum_displacement_at_end\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\nE   assert [1, 1, 2, 2, 3, 3, ...] == [1, 2, 3, 4, 5]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 4 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_maximum_displacement_at_end[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_maximum_displacement_at_end\n    assert list(kheapsort(arr, k)) == list(range(1, k + 2))\nE   assert [1, 1, 2, 2, 3, 3, ...] == [1, 2, 3, 4, 5, 6]\nE     \nE     At index 1 diff: 1 != 2\nE     Left contains 5 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_exactly_k_small_case",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_displacement_exactly_k_small_case\n    assert list(kheapsort(arr, 4)) == [0, 1, 2, 3, 4]\nE   assert [1, 1, 2, 2, 0, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 4 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_displacement_exactly_k_with_k_three",
+        "outcome": "failed",
+        "message": "test_generated.py:133: in test_displacement_exactly_k_with_k_three\n    assert list(kheapsort(arr, 3)) == [0, 1, 2, 3, 4, 5]\nE   assert [0, 0, 1, 1, 2, 3, ...] == [0, 1, 2, 3, 4, 5]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-1-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-2-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 3, 4] == [0, 1, 2, 3, 4]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 2, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1, 2, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 0, 1, 2, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 2 diff: 0 != 2\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-5-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 0, 1, 2, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 2 diff: 0 != 2\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 19\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 18\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1, 2, 2, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 17\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 0, 2, 2, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 5 more items, first extra item: 15\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-20-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 10 more items, first extra item: 10\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains one more item: 99\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 98\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1, 2, 2, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 97\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 0, 2, 2, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 5 more items, first extra item: 95\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[0-100-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 10 more items, first extra item: 90\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-1-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1] == [0, 1]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-2-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 2, 1, 2, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 2, 0, 1, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 3 diff: 0 != 3\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-5-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 2, 0, 1, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 3 diff: 0 != 3\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 19\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 18\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 2, 1, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 17\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 2, 2, 0, 3, 1, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 2 != 1\nE     Left contains 5 more items, first extra item: 15\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-20-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 3, 4, 5, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 3 != 2\nE     Left contains 10 more items, first extra item: 10\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 99\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 98\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 2, 1, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 3 more items, first extra item: 97\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 2, 2, 0, 3, 1, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 2 != 1\nE     Left contains 5 more items, first extra item: 95\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[1-100-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 3, 4, 5, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 2 diff: 3 != 2\nE     Left contains 10 more items, first extra item: 90\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0] == [0]\nE     \nE     Left contains one more item: 0\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1] == [0, 1]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 0, 1, 1] == [0, 1]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 2 more items, first extra item: 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 2, 0, 2, 3, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 3 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 2, 0, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [0, 1, 1, 2, 0, 2, ...] == [0, 1, 2, 3, 4]\nE     \nE     At index 2 diff: 1 != 2\nE     Left contains 5 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 19\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 18\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 2, 0, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 3 more items, first extra item: 17\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 2, 1, 2, 3, 0, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 5 more items, first extra item: 15\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 2, 3, 3, 2, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 10 more items, first extra item: 10\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 0, 1, 2, 3, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains one more item: 99\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 0, 2, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 2 more items, first extra item: 98\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 1, 2, 0, 2, 3, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 3 more items, first extra item: 97\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 2, 1, 2, 3, 0, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 5 more items, first extra item: 95\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:145: in test_generated_k_almost_sorted_matches_sorted\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [1, 2, 3, 3, 2, 4, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 0 diff: 1 != 0\nE     Left contains 10 more items, first extra item: 90\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -500, ...91, -488, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 1 diff: -500 != -497\nE     Left contains one more item: -413\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -500, ...94, -494, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 1 diff: -500 != -497\nE     Left contains 3 more items, first extra item: -419\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[11-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -500, ...94, -494, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 1 diff: -500 != -497\nE     Left contains 7 more items, first extra item: -431\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -500, ...91, -488, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 1 diff: -500 != -497\nE     Left contains one more item: -413\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -500, ...94, -494, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 1 diff: -500 != -497\nE     Left contains 3 more items, first extra item: -419\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_negative_values[12-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_generated_inputs_with_negative_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [-500, -497, ...94, -491, ...] == [-500, -497, ...88, -485, ...]\nE     \nE     At index 2 diff: -500 != -494\nE     Left contains 7 more items, first extra item: -431\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_large_values[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_generated_inputs_with_large_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [100000000000...03000000, ...] == [100000000000...05000000, ...]\nE     \nE     At index 1 diff: 1000000000000 != 1000001000000\nE     Left contains 2 more items, first extra item: 1000023000000\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_inputs_with_large_values[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_generated_inputs_with_large_values\n    assert list(kheapsort(arr, k)) == sorted(arr)\nE   assert [100000000000...03000000, ...] == [100000000000...05000000, ...]\nE     \nE     At index 1 diff: 1000000000000 != 1000001000000\nE     Left contains 4 more items, first extra item: 1000021000000\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_generated_input_with_k_larger_than_needed",
+        "outcome": "failed",
+        "message": "test_generated.py:164: in test_generated_input_with_k_larger_than_needed\n    assert list(kheapsort(arr, 10)) == sorted(arr)\nE   assert [0, 0, 1, 1, 2, 2, ...] == [0, 1, 2, 3, 4, 5, ...]\nE     \nE     At index 1 diff: 0 != 1\nE     Left contains 10 more items, first extra item: 30\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:175: in test_output_is_permutation_of_input\n    assert len(out) == len(arr)\nE   assert 51 == 50\nE    +  where 51 = len([1, 0, 1, 2, 3, 4, ...])\nE    +  and   50 = len([1, 0, 3, 2, 4, 5, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_output_is_permutation_of_input[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:175: in test_output_is_permutation_of_input\n    assert len(out) == len(arr)\nE   assert 54 == 50\nE    +  where 54 = len([0, 0, 2, 2, 1, 3, ...])\nE    +  and   50 = len([0, 2, 3, 4, 1, 6, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_generator_object",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_is_lazy_and_does_not_validate_on_creation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_item_is_minimum_of_first_k_plus_one",
+        "outcome": "failed",
+        "message": "test_generated.py:193: in test_first_item_is_minimum_of_first_k_plus_one\n    assert next(gen) == 7\nE   assert 8 == 7\nE    +  where 8 = next(<generator object kheapsort at 0x70ec5981fa60>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_item_k_zero_is_first_element",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_generator_yields_one_at_a_time_in_order",
+        "outcome": "failed",
+        "message": "test_generated.py:204: in test_generator_yields_one_at_a_time_in_order\n    assert [next(gen) for _ in range(5)] == [1, 2, 3, 4, 5]\nE   assert [2, 2, 1, 3, 3] == [1, 2, 3, 4, 5]\nE     \nE     At index 0 diff: 2 != 1\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhausted_generator_stays_exhausted",
+        "outcome": "failed",
+        "message": "test_generated.py:211: in test_exhausted_generator_stays_exhausted\n    assert list(gen) == [1, 2]\nE   assert [2, 1, 2] == [1, 2]\nE     \nE     At index 0 diff: 2 != 1\nE     Left contains one more item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated_with_large_k",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_independent_generators_on_same_list",
+        "outcome": "failed",
+        "message": "test_generated.py:233: in test_independent_generators_on_same_list\n    assert next(g1) == 0\nE   assert 1 == 0\nE    +  where 1 = next(<generator object kheapsort at 0x70ec5981f5b0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_give_same_result",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_k_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_string_k_raises_type_error_on_iteration",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 5.0,
+    "sandbox_error": null,
+    "log_tail": "ED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-5]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-1-10]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-1]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-2]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-3]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-5]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-2-10]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-1]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-2]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-3]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-5]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-5-10]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-1]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-2]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-3]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-5]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-20-10]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-1]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-2]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-3]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-5]\nFAILED test_generated.py::test_generated_k_almost_sorted_matches_sorted[2-100-10]\nFAILED test_generated.py::test_generated_inputs_with_negative_values[11-1] - ...\nFAILED test_generated.py::test_generated_inputs_with_negative_values[11-3] - ...\nFAILED test_generated.py::test_generated_inputs_with_negative_values[11-7] - ...\nFAILED test_generated.py::test_generated_inputs_with_negative_values[12-1] - ...\nFAILED test_generated.py::test_generated_inputs_with_negative_values[12-3] - ...\nFAILED test_generated.py::test_generated_inputs_with_negative_values[12-7] - ...\nFAILED test_generated.py::test_generated_inputs_with_large_values[2] - assert...\nFAILED test_generated.py::test_generated_inputs_with_large_values[4] - assert...\nFAILED test_generated.py::test_generated_input_with_k_larger_than_needed - as...\nFAILED test_generated.py::test_output_is_permutation_of_input[1] - assert 51 ...\nFAILED test_generated.py::test_output_is_permutation_of_input[4] - assert 54 ...\nFAILED test_generated.py::test_first_item_is_minimum_of_first_k_plus_one - as...\nFAILED test_generated.py::test_generator_yields_one_at_a_time_in_order - asse...\nFAILED test_generated.py::test_exhausted_generator_stays_exhausted - assert [...\nFAILED test_generated.py::test_independent_generators_on_same_list - assert 1...\n113 failed, 31 passed in 2.26s\n"
+  }
+}

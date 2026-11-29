@@ -1,0 +1,1316 @@
+{
+  "prompt": "Write a pytest test file for the Python module `sqrt`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from sqrt import sqrt`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nSquare Root\n\nNewton-Raphson method implementation.\n\n\nInput:\n    x: A float\n    epsilon: A float\n\nPrecondition:\n    x >= 1 and epsilon > 0\n\nOutput:\n    A float in the interval [sqrt(x) - epsilon, sqrt(x) + epsilon]\n\nExample:\n    >>> sqrt(2, 0.01)\n    1.4166666666666665\n\n## Source of `sqrt.py` (line numbers for reference)\n   1 | \n   2 | def sqrt(x, epsilon):\n   3 |     approx = x / 2\n   4 |     while abs(x - approx ** 2) > epsilon:\n   5 |         approx = 0.5 * (approx + x / approx)\n   6 |     return approx\n   7 |\n\n## Static analysis\n- def sqrt(x, epsilon) (lines 2-6): 0 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport math\n\nimport pytest\n\nfrom sqrt import sqrt\n\n# Floating-point slack for comparisons against math.sqrt and residuals.\nSLACK = 1e-12\n\n\ndef in_interval(result, x, eps):\n    \"\"\"Return True if result lies in [sqrt(x) - eps, sqrt(x) + eps].\"\"\"\n    root = math.sqrt(x)\n    return root - eps - SLACK <= result <= root + eps + SLACK\n\n\n# ---------------------------------------------------------------------------\n# Specification example\n# ---------------------------------------------------------------------------\n\ndef test_spec_example_exact_value():\n    assert sqrt(2, 0.01) == 1.4166666666666665\n\n\ndef test_spec_example_within_interval():\n    result = sqrt(2, 0.01)\n    assert in_interval(result, 2, 0.01)\n\n\n# ---------------------------------------------------------------------------\n# Return type\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [1, 2, 4, 10, 2.0, 2.25, 100.5])\ndef test_returns_float(x):\n    assert isinstance(sqrt(x, 0.001), float)\n\n\n# ---------------------------------------------------------------------------\n# Interval property over a sweep of inputs and tolerances\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [1, 1.5, 2, 3, 5, 10, 100, 12345.678])\n@pytest.mark.parametrize(\"eps\", [1, 0.1, 0.01, 1e-3, 1e-6, 1e-9])\ndef test_result_lies_in_interval(x, eps):\n    assert in_interval(sqrt(x, eps), x, eps)\n\n\n@pytest.mark.parametrize(\"x\", [1, 2, 7, 50, 1000])\n@pytest.mark.parametrize(\"eps\", [0.5, 1e-2, 1e-5, 1e-8])\ndef test_absolute_error_within_epsilon(x, eps):\n    error = abs(sqrt(x, eps) - math.sqrt(x))\n    assert error <= eps + SLACK\n\n\n# ---------------------------------------------------------------------------\n# Loop termination residual: |x - approx**2| <= eps\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [1, 2, 3, 10, 99, 1e6])\n@pytest.mark.parametrize(\"eps\", [1e-1, 1e-3, 1e-6])\ndef test_residual_within_epsilon(x, eps):\n    result = sqrt(x, eps)\n    assert abs(x - result * result) <= eps + SLACK\n\n\n# ---------------------------------------------------------------------------\n# Perfect squares\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"x, expected\",\n    [(1, 1.0), (4, 2.0), (9, 3.0), (16, 4.0), (25, 5.0), (100, 10.0), (10000, 100.0)],\n)\ndef test_perfect_squares_close_to_exact_root(x, expected):\n    result = sqrt(x, 1e-9)\n    assert abs(result - expected) <= 1e-9 + SLACK\n\n\ndef test_perfect_square_with_loose_epsilon_stays_in_interval():\n    # Initial guess x/2 is already within tolerance here.\n    assert in_interval(sqrt(9, 100), 9, 100)\n\n\n# ---------------------------------------------------------------------------\n# Boundary values\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"eps\", [0.75, 0.5, 0.1, 1e-6, 1e-9])\ndef test_boundary_x_equals_one(eps):\n    result = sqrt(1, eps)\n    assert in_interval(result, 1, eps)\n\n\ndef test_boundary_x_equals_one_result_positive():\n    assert sqrt(1, 1e-6) > 0\n\n\ndef test_epsilon_just_above_initial_residual_returns_initial_guess_region():\n    # x=2: initial guess 1.0 has residual 1.0; eps=1.5 accepts it immediately.\n    result = sqrt(2, 1.5)\n    assert result == 1.0\n    assert in_interval(result, 2, 1.5)\n\n\ndef test_zero_input_returns_zero_within_interval():\n    # Degenerate input: loop condition is immediately false, result is 0.0.\n    result = sqrt(0, 0.1)\n    assert result == 0.0\n    assert in_interval(result, 0, 0.1)\n\n\ndef test_zero_epsilon_on_exact_square_terminates():\n    # For x=4 the iteration hits 2.0 exactly, so residual 0 is not > 0.\n    assert sqrt(4, 0) == 2.0\n\n\n# ---------------------------------------------------------------------------\n# Tolerance tightening\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"eps\", [1e-2, 1e-4, 1e-6, 1e-8, 1e-10])\ndef test_tighter_epsilon_gives_tighter_error_bound(eps):\n    x = 2\n    error = abs(sqrt(x, eps) - math.sqrt(x))\n    assert error <= eps + SLACK\n\n\ndef test_smaller_epsilon_is_more_accurate_than_loose_one():\n    loose_error = abs(sqrt(2, 0.1) - math.sqrt(2))\n    tight_error = abs(sqrt(2, 1e-10) - math.sqrt(2))\n    assert tight_error <= loose_error\n\n\n# ---------------------------------------------------------------------------\n# Determinism\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x, eps\", [(2, 0.01), (50, 1e-6), (1, 0.5)])\ndef test_repeated_calls_are_identical(x, eps):\n    assert sqrt(x, eps) == sqrt(x, eps)\n\n\n# ---------------------------------------------------------------------------\n# Positivity\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [1, 2, 10, 1000])\ndef test_result_is_positive_for_valid_inputs(x):\n    assert sqrt(x, 1e-6) > 0\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1203,
+    "output_tokens": 7403,
+    "cost_usd": 0.0039419,
+    "duration_seconds": 35.95299999999406,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_exact_value",
+      "test_spec_example_within_interval",
+      "test_returns_float",
+      "test_result_lies_in_interval",
+      "test_absolute_error_within_epsilon",
+      "test_residual_within_epsilon",
+      "test_perfect_squares_close_to_exact_root",
+      "test_perfect_square_with_loose_epsilon_stays_in_interval",
+      "test_boundary_x_equals_one",
+      "test_boundary_x_equals_one_result_positive",
+      "test_epsilon_just_above_initial_residual_returns_initial_guess_region",
+      "test_zero_input_returns_zero_within_interval",
+      "test_zero_epsilon_on_exact_square_terminates",
+      "test_tighter_epsilon_gives_tighter_error_bound",
+      "test_smaller_epsilon_is_more_accurate_than_loose_one",
+      "test_repeated_calls_are_identical",
+      "test_result_is_positive_for_valid_inputs"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_within_interval",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2.25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[100.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-12345.678]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-1000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-1000000.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-1000000.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-1000000.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[1-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[4-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[9-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[16-4.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[25-5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[100-10.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[10000-100.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_square_with_loose_epsilon_stays_in_interval",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[1e-09]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one_result_positive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_just_above_initial_residual_returns_initial_guess_region",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_input_returns_zero_within_interval",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_epsilon_on_exact_square_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[0.0001]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-08]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_is_more_accurate_than_loose_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[2-0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[50-1e-06]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[1-0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[1000]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 7.797000000005937,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 57%]\n.....................................................                    [100%]\n125 passed in 2.44s\n"
+  },
+  "coverage": {
+    "num_statements": 6,
+    "covered_lines": 6,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_exact_value",
+        "outcome": "timeout",
+        "message": "test_generated.py:22: in test_spec_example_exact_value\n    assert sqrt(2, 0.01) == 1.4166666666666665\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_spec_example_within_interval",
+        "outcome": "timeout",
+        "message": "test_generated.py:26: in test_spec_example_within_interval\n    result = sqrt(2, 0.01)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[4]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2.0]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[2.25]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_float[100.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:36: in test_returns_float\n    assert isinstance(sqrt(x, 0.001), float)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-1.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-100]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1-12345.678]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-1.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-100]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.1-12345.678]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-1.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-100]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.01-12345.678]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-1.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-100]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[0.001-12345.678]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-1.5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-2]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-3]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-5]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-10]",
+        "outcome": "timeout",
+        "message": "test_generated.py:46: in test_result_lies_in_interval\n    assert in_interval(sqrt(x, eps), x, eps)\nsqrt.py:4: in sqrt\n    while abs(x - approx) > epsilon:\nE   Failed: Timeout >3.0s"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-100]",
+        "outcome": "crashed",
+        "message": "test started but did not finish (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-06-12345.678]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-1.5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-100]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_lies_in_interval[1e-09-12345.678]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.5-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[0.01-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-05-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-50]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absolute_error_within_epsilon[1e-08-1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-99]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.1-1000000.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-99]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[0.001-1000000.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-99]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_residual_within_epsilon[1e-06-1000000.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[1-1.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[4-2.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[9-3.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[16-4.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[25-5.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[100-10.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_squares_close_to_exact_root[10000-100.0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_perfect_square_with_loose_epsilon_stays_in_interval",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.75]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[0.1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[1e-06]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one[1e-09]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_boundary_x_equals_one_result_positive",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_epsilon_just_above_initial_residual_returns_initial_guess_region",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_input_returns_zero_within_interval",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_epsilon_on_exact_square_terminates",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[0.01]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[0.0001]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-06]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-08]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tighter_epsilon_gives_tighter_error_bound[1e-10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_smaller_epsilon_is_more_accurate_than_loose_one",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[2-0.01]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[50-1e-06]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_identical[1-0.5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_positive_for_valid_inputs[1000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": null,
+    "timed_out": true,
+    "duration_seconds": 121.79699999999139,
+    "sandbox_error": null,
+    "log_tail": "FF.FFFFFF...FFFFF.FFFFFFF.FFFFFFF.FFFFFFF.FFFFF"
+  }
+}

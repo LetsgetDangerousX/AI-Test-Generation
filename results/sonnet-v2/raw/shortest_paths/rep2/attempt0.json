@@ -1,0 +1,964 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shortest_paths`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shortest_paths import shortest_paths`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nMinimum-Weight Paths\nbellman-ford\n\nBellman-Ford algorithm implementation\n\nGiven a directed graph that may contain negative edges (as long as there are no negative-weight cycles), efficiently calculates the minimum path weights from a source node to every other node in the graph.\n\nInput:\n    source: A node id\n    weight_by_edge: A dict containing edge weights keyed by an ordered pair of node ids\n\nPrecondition:\n    The input graph contains no negative-weight cycles\n\nOutput:\n   A dict mapping each node id to the minimum weight of a path from the source node to that node\n\nExample:\n    >>> shortest_paths('A', {\n        ('A', 'B'): 3,\n        ('A', 'C'): 3,\n        ('A', 'F'): 5,\n        ('C', 'B'): -2,\n        ('C', 'D'): 7,\n        ('C', 'E'): 4,\n        ('D', 'E'): -5,\n        ('E', 'F'): -1\n    })\n    {'A': 0, 'C': 3, 'B': 1, 'E': 5, 'D': 10, 'F': 4}\n\n## Source of `shortest_paths.py` (line numbers for reference)\n   1 | \n   2 | def shortest_paths(source, weight_by_edge):\n   3 |     weight_by_node = {\n   4 |         v: float('inf') for u, v in weight_by_edge\n   5 |     }\n   6 |     weight_by_node[source] = 0\n   7 | \n   8 |     for i in range(len(weight_by_node) - 1):\n   9 |         for (u, v), weight in weight_by_edge.items():\n  10 |             weight_by_node[v] = min(\n  11 |                 weight_by_node[u] + weight,\n  12 |                 weight_by_node[v]\n  13 |             )\n  14 | \n  15 |     return weight_by_node\n  16 |\n\n## Static analysis\n- def shortest_paths(source, weight_by_edge) (lines 2-15): 0 branch point(s); 3 loop(s)",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom shortest_paths import shortest_paths\n\nINF = float(\"inf\")\n\n\ndef test_spec_example():\n    weights = {\n        (\"A\", \"B\"): 3,\n        (\"A\", \"C\"): 3,\n        (\"A\", \"F\"): 5,\n        (\"C\", \"B\"): -2,\n        (\"C\", \"D\"): 7,\n        (\"C\", \"E\"): 4,\n        (\"D\", \"E\"): -5,\n        (\"E\", \"F\"): -1,\n    }\n    assert shortest_paths(\"A\", weights) == {\n        \"A\": 0,\n        \"B\": 1,\n        \"C\": 3,\n        \"D\": 10,\n        \"E\": 5,\n        \"F\": 4,\n    }\n\n\ndef test_empty_graph_contains_only_source():\n    assert shortest_paths(\"A\", {}) == {\"A\": 0}\n\n\n@pytest.mark.parametrize(\"weight\", [-7, -1, 0, 1, 7, 10**12, -(10**12)])\ndef test_single_edge(weight):\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\n\n\ndef test_float_weights():\n    weights = {(\"A\", \"B\"): 1.5, (\"B\", \"C\"): -0.25, (\"A\", \"C\"): 2.0}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1.5, \"C\": 1.25}\n\n\ndef test_direct_edge_is_shortest():\n    weights = {(\"A\", \"B\"): 1, (\"B\", \"C\"): 5, (\"A\", \"C\"): 2}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 2}\n\n\ndef test_longer_path_is_shortest():\n    weights = {\n        (\"A\", \"D\"): 10,\n        (\"A\", \"B\"): 1,\n        (\"B\", \"C\"): 1,\n        (\"C\", \"D\"): 1,\n    }\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 2, \"D\": 3}\n\n\ndef test_negative_edge_improves_already_reached_node():\n    weights = {\n        (\"A\", \"B\"): 2,\n        (\"A\", \"C\"): 5,\n        (\"C\", \"B\"): -10,\n        (\"B\", \"D\"): 1,\n    }\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": -5, \"C\": 5, \"D\": -4}\n\n\ndef test_all_negative_dag():\n    weights = {(\"A\", \"B\"): -1, (\"B\", \"C\"): -2, (\"A\", \"C\"): -1}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": -1, \"C\": -3}\n\n\n@pytest.mark.parametrize(\"length\", [1, 2, 3, 4, 10, 50])\ndef test_chain_with_edges_in_reverse_order(length):\n    weights = {(i, i + 1): 1 for i in reversed(range(length))}\n    expected = {i: i for i in range(length + 1)}\n    assert shortest_paths(0, weights) == expected\n\n\n@pytest.mark.parametrize(\"length\", [2, 5, 20])\ndef test_negative_chain_in_reverse_order_beats_direct_edges(length):\n    weights = {(0, i): 100 for i in range(2, length + 1)}\n    weights.update({(i, i + 1): -1 for i in reversed(range(length))})\n    expected = {i: -i for i in range(length + 1)}\n    assert shortest_paths(0, weights) == expected\n\n\n@pytest.mark.parametrize(\n    \"order\",\n    list(itertools.permutations([\n        ((\"A\", \"B\"), 4),\n        ((\"B\", \"C\"), -2),\n        ((\"C\", \"D\"), 3),\n        ((\"A\", \"D\"), 9),\n    ])),\n)\ndef test_result_independent_of_edge_order(order):\n    assert shortest_paths(\"A\", dict(order)) == {\n        \"A\": 0,\n        \"B\": 4,\n        \"C\": 2,\n        \"D\": 5,\n    }\n\n\ndef test_positive_cycle():\n    weights = {(\"A\", \"B\"): 2, (\"B\", \"C\"): 3, (\"C\", \"A\"): 4}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2, \"C\": 5}\n\n\ndef test_zero_weight_cycle():\n    weights = {(\"A\", \"B\"): 1, (\"B\", \"C\"): -1, (\"C\", \"A\"): 0}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 0}\n\n\ndef test_cycle_with_negative_edge_but_positive_total():\n    weights = {(\"A\", \"B\"): 5, (\"B\", \"C\"): -3, (\"C\", \"B\"): 4}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 5, \"C\": 2}\n\n\n@pytest.mark.parametrize(\"loop_weight\", [0, 3])\ndef test_non_negative_self_loop_on_source(loop_weight):\n    weights = {(\"A\", \"A\"): loop_weight, (\"A\", \"B\"): 2}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2}\n\n\ndef test_non_negative_self_loop_on_other_node():\n    weights = {(\"A\", \"B\"): 2, (\"B\", \"B\"): 1}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2}\n\n\ndef test_incoming_edge_to_source_keeps_source_zero():\n    weights = {(\"A\", \"B\"): 1, (\"B\", \"A\"): 1}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1}\n\n\ndef test_edges_are_directed():\n    weights = {(\"A\", \"B\"): 10, (\"B\", \"C\"): 1, (\"C\", \"A\"): 1}\n    assert shortest_paths(\"B\", weights) == {\"A\": 2, \"B\": 0, \"C\": 1}\n\n\ndef test_source_in_middle_of_cycle_with_unreachable_branch():\n    weights = {\n        (\"X\", \"Y\"): 1,\n        (\"Y\", \"X\"): 1,\n        (\"A\", \"B\"): 2,\n        (\"X\", \"B\"): -50,\n    }\n    assert shortest_paths(\"A\", weights) == {\n        \"A\": 0,\n        \"B\": 2,\n        \"X\": INF,\n        \"Y\": INF,\n    }\n\n\ndef test_unreachable_cycle_with_negative_edge_stays_infinite():\n    weights = {(\"X\", \"Y\"): -5, (\"Y\", \"X\"): 6}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"X\": INF, \"Y\": INF}\n\n\ndef test_sink_source_leaves_other_nodes_infinite():\n    weights = {(\"A\", \"B\"): 1, (\"B\", \"A\"): 1, (\"A\", \"C\"): 1}\n    assert shortest_paths(\"C\", weights) == {\"A\": INF, \"B\": INF, \"C\": 0}\n\n\n@pytest.mark.parametrize(\n    \"source, middle, end\",\n    [\n        (0, 1, 2),\n        ((0, 0), (0, 1), (1, 1)),\n        (\"\", \"middle\", \"end\"),\n        (None, False, \"x\"),\n    ],\n)\ndef test_various_hashable_node_ids(source, middle, end):\n    weights = {(source, middle): 2, (middle, end): 3}\n    assert shortest_paths(source, weights) == {source: 0, middle: 2, end: 5}\n\n\ndef test_input_is_not_mutated():\n    weights = {(\"A\", \"B\"): 3, (\"B\", \"C\"): -1}\n    original = dict(weights)\n    shortest_paths(\"A\", weights)\n    assert weights == original\n\n\ndef test_repeated_calls_are_independent():\n    weights = {(\"A\", \"B\"): 3, (\"B\", \"A\"): 4}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 3}\n    assert shortest_paths(\"B\", weights) == {\"A\": 4, \"B\": 0}\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 3}\n\n\ndef _all_path_minimums(node_count, weights):\n    best = {node: INF for node in range(node_count)}\n\n    def walk(node, total):\n        best[node] = min(best[node], total)\n        for (u, v), w in weights.items():\n            if u == node:\n                walk(v, total + w)\n\n    walk(0, 0)\n    return best\n\n\n@pytest.mark.parametrize(\"seed\", range(25))\ndef test_random_dags_match_exhaustive_search(seed):\n    rng = random.Random(seed)\n    node_count = 7\n    edges = {}\n    for v in range(1, node_count):\n        edges[(rng.randrange(v), v)] = rng.randint(-10, 10)\n        for u in range(v):\n            if rng.random() < 0.4:\n                edges[(u, v)] = rng.randint(-10, 10)\n    items = list(edges.items())\n    rng.shuffle(items)\n    weights = dict(items)\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1566,
+    "output_tokens": 3862,
+    "cost_usd": 0.044879999999999996,
+    "duration_seconds": 25.125,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_empty_graph_contains_only_source",
+      "test_single_edge",
+      "test_float_weights",
+      "test_direct_edge_is_shortest",
+      "test_longer_path_is_shortest",
+      "test_negative_edge_improves_already_reached_node",
+      "test_all_negative_dag",
+      "test_chain_with_edges_in_reverse_order",
+      "test_negative_chain_in_reverse_order_beats_direct_edges",
+      "test_result_independent_of_edge_order",
+      "test_positive_cycle",
+      "test_zero_weight_cycle",
+      "test_cycle_with_negative_edge_but_positive_total",
+      "test_non_negative_self_loop_on_source",
+      "test_non_negative_self_loop_on_other_node",
+      "test_incoming_edge_to_source_keeps_source_zero",
+      "test_edges_are_directed",
+      "test_source_in_middle_of_cycle_with_unreachable_branch",
+      "test_unreachable_cycle_with_negative_edge_stays_infinite",
+      "test_sink_source_leaves_other_nodes_infinite",
+      "test_various_hashable_node_ids",
+      "test_input_is_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_random_dags_match_exhaustive_search"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_graph_contains_only_source",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[1000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-1000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_is_shortest",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_longer_path_is_shortest",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_improves_already_reached_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_dag",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_negative_edge_but_positive_total",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_source[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_source[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_other_node",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_incoming_edge_to_source_keeps_source_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_source_in_middle_of_cycle_with_unreachable_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_cycle_with_negative_edge_stays_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sink_source_leaves_other_nodes_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[0-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[source1-middle1-end1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[-middle-end]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[None-False-x]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[24]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.0780000000086147,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 80%]\n.................                                                        [100%]\n89 passed in 0.19s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "failed",
+        "message": "test_generated.py:22: in test_spec_example\n    assert shortest_paths(\"A\", weights) == {\nE   AssertionError: assert {'A': 0, 'B':...'D': inf, ...} == {'A': 0, 'B':... 'D': 10, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'E': inf} != {'E': 5}\nE     {'B': inf} != {'B': 1}\nE     {'D': inf} != {'D': 10}\nE     {'C': inf} != {'C': 3}\nE     {'F': inf} != {'F': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_graph_contains_only_source",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-7]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': -7}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -7}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': -1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 0}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 7}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 7}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[1000000000000]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 1000000000000}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1000000000000}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_edge[-1000000000000]",
+        "outcome": "failed",
+        "message": "test_generated.py:38: in test_single_edge\n    assert shortest_paths(\"A\", {(\"A\", \"B\"): weight}) == {\"A\": 0, \"B\": weight}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': -1000000000000}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': -1000000000000}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_float_weights",
+        "outcome": "failed",
+        "message": "test_generated.py:43: in test_float_weights\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1.5, \"C\": 1.25}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 1.5, 'C': 1.25}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': 1.25}\nE     {'B': inf} != {'B': 1.5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_edge_is_shortest",
+        "outcome": "failed",
+        "message": "test_generated.py:48: in test_direct_edge_is_shortest\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 2}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 1, 'C': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_longer_path_is_shortest",
+        "outcome": "failed",
+        "message": "test_generated.py:58: in test_longer_path_is_shortest\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 2, \"D\": 3}\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 3}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 3}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_edge_improves_already_reached_node",
+        "outcome": "failed",
+        "message": "test_generated.py:68: in test_negative_edge_improves_already_reached_node\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": -5, \"C\": 5, \"D\": -4}\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...': 5, 'D': -4}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': -4}\nE     {'C': inf} != {'C': 5}\nE     {'B': inf} != {'B': -5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_negative_dag",
+        "outcome": "failed",
+        "message": "test_generated.py:73: in test_all_negative_dag\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": -1, \"C\": -3}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': -1, 'C': -3}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': -3}\nE     {'B': inf} != {'B': -1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf} == {0: 0, 1: 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf, 2: inf} == {0: 0, 1: 1, 2: 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf, 2: inf, 3: inf} == {0: 0, 1: 1, 2: 2, 3: 3}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 2}\nE     {3: inf} != {3: 3}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 1, 2: 2, 3: 3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 2}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 1, 2: 2, 3: 3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 2}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: 4}...\nE     \nE     ...Full output truncated (7 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_chain_with_edges_in_reverse_order[50]",
+        "outcome": "failed",
+        "message": "test_generated.py:80: in test_chain_with_edges_in_reverse_order\n    assert shortest_paths(0, weights) == expected\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 1, 2: 2, 3: 3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 2}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: 4}...\nE     \nE     ...Full output truncated (47 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_negative_chain_in_reverse_order_beats_direct_edges\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf, 2: inf} == {0: 0, 1: -1, 2: -2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -1}\nE     {2: inf} != {2: -2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_negative_chain_in_reverse_order_beats_direct_edges\n    assert shortest_paths(0, weights) == expected\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -1,...2, 3: -3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -1}\nE     {2: inf} != {2: -2}\nE     {3: inf} != {3: -3}\nE     {4: inf} != {4: -4}\nE     {5: inf} != {5: -5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_chain_in_reverse_order_beats_direct_edges[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_negative_chain_in_reverse_order_beats_direct_edges\n    assert shortest_paths(0, weights) == expected\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -1,...2, 3: -3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -1}\nE     {2: inf} != {2: -2}\nE     {3: inf} != {3: -3}\nE     {4: inf} != {4: -4}...\nE     \nE     ...Full output truncated (17 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order0]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order1]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order2]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order3]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order4]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order5]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order6]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order7]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order8]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order9]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order10]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order11]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order12]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order13]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order14]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order15]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order16]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order17]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order18]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order19]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order20]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order21]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order22]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_independent_of_edge_order[order23]",
+        "outcome": "failed",
+        "message": "test_generated.py:101: in test_result_independent_of_edge_order\n    assert shortest_paths(\"A\", dict(order)) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'D': inf} == {'A': 0, 'B':...C': 2, 'D': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'D': inf} != {'D': 5}\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 4}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_positive_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:111: in test_positive_cycle\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2, \"C\": 5}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 2, 'C': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': 5}\nE     {'B': inf} != {'B': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_weight_cycle",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_zero_weight_cycle\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1, \"C\": 0}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 1, 'C': 0}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': 0}\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_with_negative_edge_but_positive_total",
+        "outcome": "failed",
+        "message": "test_generated.py:121: in test_cycle_with_negative_edge_but_positive_total\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 5, \"C\": 2}\nE   AssertionError: assert {'A': 0, 'B': inf, 'C': inf} == {'A': 0, 'B': 5, 'C': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'C': inf} != {'C': 2}\nE     {'B': inf} != {'B': 5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_source[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_non_negative_self_loop_on_source\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_source[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_non_negative_self_loop_on_source\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_negative_self_loop_on_other_node",
+        "outcome": "failed",
+        "message": "test_generated.py:132: in test_non_negative_self_loop_on_other_node\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 2}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_incoming_edge_to_source_keeps_source_zero",
+        "outcome": "failed",
+        "message": "test_generated.py:137: in test_incoming_edge_to_source_keeps_source_zero\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 1}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "failed",
+        "message": "test_generated.py:142: in test_edges_are_directed\n    assert shortest_paths(\"B\", weights) == {\"A\": 2, \"B\": 0, \"C\": 1}\nE   AssertionError: assert {'A': inf, 'B': 0, 'C': inf} == {'A': 2, 'B': 0, 'C': 1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'A': inf} != {'A': 2}\nE     {'C': inf} != {'C': 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_source_in_middle_of_cycle_with_unreachable_branch",
+        "outcome": "failed",
+        "message": "test_generated.py:152: in test_source_in_middle_of_cycle_with_unreachable_branch\n    assert shortest_paths(\"A\", weights) == {\nE   AssertionError: assert {'A': 0, 'B':...inf, 'Y': inf} == {'A': 0, 'B':...inf, 'Y': inf}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_unreachable_cycle_with_negative_edge_stays_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_sink_source_leaves_other_nodes_infinite",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[0-1-2]",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_various_hashable_node_ids\n    assert shortest_paths(source, weights) == {source: 0, middle: 2, end: 5}\nE   assert {0: 0, 1: inf, 2: inf} == {0: 0, 1: 2, 2: 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 2}\nE     {2: inf} != {2: 5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[source1-middle1-end1]",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_various_hashable_node_ids\n    assert shortest_paths(source, weights) == {source: 0, middle: 2, end: 5}\nE   assert {(0, 0): 0, (..., (1, 1): inf} == {(0, 0): 0, (... 2, (1, 1): 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {(0, 1): inf} != {(0, 1): 2}\nE     {(1, 1): inf} != {(1, 1): 5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[-middle-end]",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_various_hashable_node_ids\n    assert shortest_paths(source, weights) == {source: 0, middle: 2, end: 5}\nE   AssertionError: assert {'': 0, 'end'...'middle': inf} == {'': 0, 'end': 5, 'middle': 2}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'end': inf} != {'end': 5}\nE     {'middle': inf} != {'middle': 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_various_hashable_node_ids[None-False-x]",
+        "outcome": "failed",
+        "message": "test_generated.py:181: in test_various_hashable_node_ids\n    assert shortest_paths(source, weights) == {source: 0, middle: 2, end: 5}\nE   AssertionError: assert {False: inf, ... inf, None: 0} == {None: 0, False: 2, 'x': 5}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {False: inf} != {False: 2}\nE     {'x': inf} != {'x': 5}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "failed",
+        "message": "test_generated.py:188: in test_input_is_not_mutated\n    assert weights == original\nE   AssertionError: assert {('A', 'B'): ...B', 'C'): inf} == {('A', 'B'): ...'B', 'C'): -1}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {('B', 'C'): inf} != {('B', 'C'): -1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:193: in test_repeated_calls_are_independent\n    assert shortest_paths(\"A\", weights) == {\"A\": 0, \"B\": 3}\nE   AssertionError: assert {'A': 0, 'B': inf} == {'A': 0, 'B': 3}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {'B': inf} != {'B': 3}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 6, ..., 3: inf, ...}\nE     \nE     Omitting 5 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 6}\nE     {5: inf} != {5: -8}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 5, ...nf, 3: 2, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 5}\nE     {3: inf} != {3: 2}\nE     {4: inf} != {4: -3}\nE     {5: inf} != {5: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -5,...nf, 3: 3, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -5}\nE     {3: inf} != {3: 3}\nE     {6: inf} != {6: 0}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 9, ..., 3: inf, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 9}\nE     {2: inf} != {2: 5}\nE     {4: inf} != {4: -6}\nE     {5: inf} != {5: 8}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 2, ...10, 3: 7, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 2}\nE     {2: inf} != {2: -10}\nE     {3: inf} != {3: 7}\nE     {5: inf} != {5: 10}\nE     {6: inf} != {6: -3}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 9, ...0, 3: -5, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 9}\nE     {2: inf} != {2: 10}\nE     {3: inf} != {3: -5}\nE     {4: inf} != {4: 2}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 8, ..., 3: inf, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 8}\nE     {2: inf} != {2: 8}\nE     {4: inf} != {4: 7}\nE     {5: inf} != {5: 9}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -9,...-9, 3: 3, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -9}\nE     {2: inf} != {2: -9}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: -9}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -3,...-6, 3: 6, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -3}\nE     {2: inf} != {2: -6}\nE     {3: inf} != {3: 6}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -5,..., 3: inf, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -5}\nE     {5: inf} != {5: 8}\nE     {6: inf} != {6: 3}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   AssertionError: assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 8, 2: 5, 3: 5, ...}\nE     \nE     Omitting 1 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 8}\nE     {2: inf} != {2: 5}\nE     {3: inf} != {3: 5}\nE     {4: inf} != {4: 1}...\nE     \nE     ...Full output truncated (3 lines hidden), use '-vv' to show"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 4, 2: 6, 3: -1, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 4}\nE     {2: inf} != {2: 6}\nE     {3: inf} != {3: -1}\nE     {4: inf} != {4: 10}\nE     {5: inf} != {5: 6}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 5, ..., 3: inf, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 5}\nE     {2: inf} != {2: 1}\nE     {6: inf} != {6: 3}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[13]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -2,...5, 3: -8, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -2}\nE     {2: inf} != {2: -5}\nE     {3: inf} != {3: -8}\nE     {4: inf} != {4: 9}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[14]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -2,...-1, 3: 0, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -2}\nE     {2: inf} != {2: -1}\nE     {3: inf} != {3: 0}\nE     {4: inf} != {4: -2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -4,..., 3: inf, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -4}\nE     {2: inf} != {2: -9}\nE     {4: inf} != {4: 1}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 1, 2: 3, 3: -2, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 1}\nE     {2: inf} != {2: 3}\nE     {3: inf} != {3: -2}\nE     {4: inf} != {4: -3}\nE     {5: inf} != {5: 10}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 6, 2: 7, 3: 3, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 6}\nE     {2: inf} != {2: 7}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: 7}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[18]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -5,...5, 3: -2, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -5}\nE     {2: inf} != {2: 5}\nE     {3: inf} != {3: -2}\nE     {4: inf} != {4: 1}\nE     {5: inf} != {5: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[19]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -9,...nf, 3: 3, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -9}\nE     {3: inf} != {3: 3}\nE     {4: inf} != {4: 9}\nE     {5: inf} != {5: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[20]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -6,...nf, 3: 0, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -6}\nE     {3: inf} != {3: 0}\nE     {4: inf} != {4: 10}\nE     {5: inf} != {5: 8}\nE     {6: inf} != {6: -10}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[21]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -5,...nf, 3: 6, ...}\nE     \nE     Omitting 3 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -5}\nE     {3: inf} != {3: 6}\nE     {4: inf} != {4: -3}\nE     {6: inf} != {6: -8}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[22]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: 4, ...5, 3: -9, ...}\nE     \nE     Omitting 2 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: 4}\nE     {2: inf} != {2: -5}\nE     {3: inf} != {3: -9}\nE     {4: inf} != {4: 3}\nE     {6: inf} != {6: 2}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[23]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -1,...nf, 3: 9, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -1}\nE     {3: inf} != {3: 9}\nE     {4: inf} != {4: 10}\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_dags_match_exhaustive_search[24]",
+        "outcome": "failed",
+        "message": "test_generated.py:224: in test_random_dags_match_exhaustive_search\n    assert shortest_paths(0, weights) == _all_path_minimums(node_count, weights)\nE   assert {0: 0, 1: inf..., 3: inf, ...} == {0: 0, 1: -5,..., 3: inf, ...}\nE     \nE     Omitting 4 identical items, use -vv to show\nE     Differing items:\nE     {1: inf} != {1: -5}\nE     {2: inf} != {2: -4}\nE     {4: inf} != {4: -5}\nE     Use -v to get more diff"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 6.8439999999973224,
+    "sandbox_error": null,
+    "log_tail": "::test_non_negative_self_loop_on_source[0] - Assertio...\nFAILED test_generated.py::test_non_negative_self_loop_on_source[3] - Assertio...\nFAILED test_generated.py::test_non_negative_self_loop_on_other_node - Asserti...\nFAILED test_generated.py::test_incoming_edge_to_source_keeps_source_zero - As...\nFAILED test_generated.py::test_edges_are_directed - AssertionError: assert {'...\nFAILED test_generated.py::test_source_in_middle_of_cycle_with_unreachable_branch\nFAILED test_generated.py::test_various_hashable_node_ids[0-1-2] - assert {0: ...\nFAILED test_generated.py::test_various_hashable_node_ids[source1-middle1-end1]\nFAILED test_generated.py::test_various_hashable_node_ids[-middle-end] - Asser...\nFAILED test_generated.py::test_various_hashable_node_ids[None-False-x] - Asse...\nFAILED test_generated.py::test_input_is_not_mutated - AssertionError: assert ...\nFAILED test_generated.py::test_repeated_calls_are_independent - AssertionErro...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[0] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[1] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[2] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[3] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[4] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[5] - Asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[6] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[7] - Asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[8] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[9] - asser...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[10] - Asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[11] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[12] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[13] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[14] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[15] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[16] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[17] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[18] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[19] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[20] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[21] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[22] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[23] - asse...\nFAILED test_generated.py::test_random_dags_match_exhaustive_search[24] - asse...\n86 failed, 3 passed in 3.25s\n"
+  }
+}

@@ -1,0 +1,546 @@
+{
+  "prompt": "Write a pytest test file for the Python module `shunting_yard`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from shunting_yard import shunting_yard`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nInfix to RPN Conversion\nshunting-yard\n\n\nUses Dijkstra's shunting-yard algorithm to transform infix notation into equivalent Reverse Polish Notation.\n\nInput:\n    tokens: A list of tokens in infix notation\n\nPrecondition:\n    all(isinstance(token, int) or token in '+-*/' for token in tokens)\n\nOutput:\n    The input tokens reordered into Reverse Polish Notation\n\nExamples:\n    >>> shunting_yard([10, '-', 5, '-', 2])\n    [10, 5, '-', 2, '-']\n    >>> shunting_yard([34, '-', 12, '/', 5])\n    [34, 12, 5, '/' ,'-']\n    >>> shunting_yard([4, '+', 9, '*', 9, '-', 10, '+', 13])\n    [4, 9, 9, '*', '+', 10, '-', 13, '+']\n\n## Source of `shunting_yard.py` (line numbers for reference)\n   1 | \n   2 | def shunting_yard(tokens):\n   3 |     precedence = {\n   4 |         '+': 1,\n   5 |         '-': 1,\n   6 |         '*': 2,\n   7 |         '/': 2\n   8 |     }\n   9 | \n  10 |     rpntokens = []\n  11 |     opstack = []\n  12 |     for token in tokens:\n  13 |         if isinstance(token, int):\n  14 |             rpntokens.append(token)\n  15 |         else:\n  16 |             while opstack and precedence[token] <= precedence[opstack[-1]]:\n  17 |                 rpntokens.append(opstack.pop())\n  18 |             opstack.append(token)\n  19 | \n  20 |     while opstack:\n  21 |         rpntokens.append(opstack.pop())\n  22 | \n  23 |     return rpntokens\n  24 |\n\n## Static analysis\n- def shunting_yard(tokens) (lines 2-23): 2 branch point(s); 3 loop(s)",
+  "response": {
+    "text": "```python\nimport itertools\nimport operator\nfrom fractions import Fraction\n\nimport pytest\n\nfrom shunting_yard import shunting_yard\n\n\nOPS = {\n    \"+\": operator.add,\n    \"-\": operator.sub,\n    \"*\": operator.mul,\n    \"/\": operator.truediv,\n}\n\n\ndef evaluate_rpn(tokens):\n    stack = []\n    for token in tokens:\n        if isinstance(token, int):\n            stack.append(Fraction(token))\n        else:\n            right = stack.pop()\n            left = stack.pop()\n            stack.append(OPS[token](left, right))\n    assert len(stack) == 1\n    return stack[0]\n\n\ndef evaluate_infix(tokens):\n    expression = \" \".join(\n        f\"Fraction({t})\" if isinstance(t, int) else t for t in tokens\n    )\n    return eval(expression, {\"Fraction\": Fraction})\n\n\n@pytest.mark.parametrize(\n    \"tokens, expected\",\n    [\n        ([10, \"-\", 5, \"-\", 2], [10, 5, \"-\", 2, \"-\"]),\n        ([34, \"-\", 12, \"/\", 5], [34, 12, 5, \"/\", \"-\"]),\n        (\n            [4, \"+\", 9, \"*\", 9, \"-\", 10, \"+\", 13],\n            [4, 9, 9, \"*\", \"+\", 10, \"-\", 13, \"+\"],\n        ),\n    ],\n)\ndef test_specification_examples(tokens, expected):\n    assert shunting_yard(tokens) == expected\n\n\ndef test_empty_input():\n    assert shunting_yard([]) == []\n\n\n@pytest.mark.parametrize(\"number\", [0, 1, 7, -3, 10**30])\ndef test_single_operand(number):\n    assert shunting_yard([number]) == [number]\n\n\n@pytest.mark.parametrize(\"op\", [\"+\", \"-\", \"*\", \"/\"])\ndef test_single_binary_operation(op):\n    assert shunting_yard([8, op, 2]) == [8, 2, op]\n\n\n@pytest.mark.parametrize(\n    \"first, second\",\n    list(itertools.product(\"+-\", repeat=2))\n    + list(itertools.product(\"*/\", repeat=2)),\n)\ndef test_equal_precedence_is_left_associative(first, second):\n    tokens = [1, first, 2, second, 3]\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\n\n\n@pytest.mark.parametrize(\n    \"low, high\", list(itertools.product(\"+-\", \"*/\"))\n)\ndef test_higher_precedence_second_binds_first(low, high):\n    tokens = [1, low, 2, high, 3]\n    assert shunting_yard(tokens) == [1, 2, 3, high, low]\n\n\n@pytest.mark.parametrize(\n    \"high, low\", list(itertools.product(\"*/\", \"+-\"))\n)\ndef test_higher_precedence_first_is_popped(high, low):\n    tokens = [1, high, 2, low, 3]\n    assert shunting_yard(tokens) == [1, 2, high, 3, low]\n\n\n@pytest.mark.parametrize(\n    \"tokens, expected\",\n    [\n        (\n            [1, \"+\", 2, \"*\", 3, \"/\", 4],\n            [1, 2, 3, \"*\", 4, \"/\", \"+\"],\n        ),\n        (\n            [1, \"*\", 2, \"+\", 3, \"*\", 4],\n            [1, 2, \"*\", 3, 4, \"*\", \"+\"],\n        ),\n        (\n            [1, \"-\", 2, \"*\", 3, \"-\", 4],\n            [1, 2, 3, \"*\", \"-\", 4, \"-\"],\n        ),\n        (\n            [1, \"+\", 2, \"-\", 3, \"+\", 4],\n            [1, 2, \"+\", 3, \"-\", 4, \"+\"],\n        ),\n        (\n            [1, \"/\", 2, \"*\", 3, \"/\", 4],\n            [1, 2, \"/\", 3, \"*\", 4, \"/\"],\n        ),\n        (\n            [1, \"+\", 2, \"*\", 3, \"*\", 4, \"-\", 5],\n            [1, 2, 3, \"*\", 4, \"*\", \"+\", 5, \"-\"],\n        ),\n        (\n            [1, \"*\", 2, \"-\", 3, \"/\", 4, \"+\", 5, \"*\", 6],\n            [1, 2, \"*\", 3, 4, \"/\", \"-\", 5, 6, \"*\", \"+\"],\n        ),\n    ],\n)\ndef test_mixed_expressions(tokens, expected):\n    assert shunting_yard(tokens) == expected\n\n\ndef test_zero_and_negative_operands_are_kept_as_operands():\n    tokens = [0, \"+\", -5, \"*\", 0]\n    assert shunting_yard(tokens) == [0, -5, 0, \"*\", \"+\"]\n\n\ndef test_repeated_operands():\n    assert shunting_yard([2, \"*\", 2, \"+\", 2]) == [2, 2, \"*\", 2, \"+\"]\n\n\ndef test_input_is_not_mutated():\n    tokens = [1, \"+\", 2, \"*\", 3]\n    original = list(tokens)\n    shunting_yard(tokens)\n    assert tokens == original\n\n\ndef test_returns_new_list():\n    tokens = [1]\n    result = shunting_yard(tokens)\n    assert result is not tokens\n\n\ndef test_repeated_calls_do_not_share_state():\n    assert shunting_yard([1, \"+\", 2]) == [1, 2, \"+\"]\n    assert shunting_yard([3, \"*\", 4]) == [3, 4, \"*\"]\n    assert shunting_yard([]) == []\n\n\ndef test_accepts_tuple_input():\n    assert shunting_yard((1, \"+\", 2)) == [1, 2, \"+\"]\n\n\ndef test_long_left_associative_chain():\n    tokens = [0]\n    expected = [0]\n    for number in range(1, 500):\n        tokens += [\"-\", number]\n        expected += [number, \"-\"]\n    assert shunting_yard(tokens) == expected\n\n\n@pytest.mark.parametrize(\"length\", [1, 2, 3, 4])\ndef test_all_operator_combinations_preserve_value_and_order(length):\n    numbers = [97, 3, 11, 5, 13]\n    for operators in itertools.product(\"+-*/\", repeat=length):\n        tokens = [numbers[0]]\n        for op, number in zip(operators, numbers[1:]):\n            tokens += [op, number]\n        result = shunting_yard(tokens)\n        assert len(result) == len(tokens)\n        assert [t for t in result if isinstance(t, int)] == numbers[: length + 1]\n        assert evaluate_rpn(result) == evaluate_infix(tokens)\n\n\ndef test_non_iterable_input_raises_type_error():\n    with pytest.raises(TypeError):\n        shunting_yard(None)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1562,
+    "output_tokens": 2789,
+    "cost_usd": 0.034134,
+    "duration_seconds": 18.718999999997322,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_specification_examples",
+      "test_empty_input",
+      "test_single_operand",
+      "test_single_binary_operation",
+      "test_equal_precedence_is_left_associative",
+      "test_higher_precedence_second_binds_first",
+      "test_higher_precedence_first_is_popped",
+      "test_mixed_expressions",
+      "test_zero_and_negative_operands_are_kept_as_operands",
+      "test_repeated_operands",
+      "test_input_is_not_mutated",
+      "test_returns_new_list",
+      "test_repeated_calls_do_not_share_state",
+      "test_accepts_tuple_input",
+      "test_long_left_associative_chain",
+      "test_all_operator_combinations_preserve_value_and_order",
+      "test_non_iterable_input_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[1000000000000000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[-]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[+-+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[+--]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[--+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[---]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[*-*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[*-/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[/-*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[/-/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[+-*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[+-/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[--*]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[--/]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[*-+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[*--]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[/-+]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[/--]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_and_negative_operands_are_kept_as_operands",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_operands",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_do_not_share_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_accepts_tuple_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_left_associative_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.547000000005937,
+    "sandbox_error": null,
+    "log_tail": "................................................                         [100%]\n48 passed in 0.37s\n"
+  },
+  "coverage": {
+    "num_statements": 13,
+    "covered_lines": 13,
+    "num_branches": 8,
+    "covered_branches": 8,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:50: in test_specification_examples\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [10, 5, 2] == [10, 5, '-', 2, '-']\nE     \nE     At index 2 diff: 2 != '-'\nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:50: in test_specification_examples\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [34, 12, 5] == [34, 12, 5, '/', '-']\nE     \nE     Right contains 2 more items, first extra item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_specification_examples[tokens2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:50: in test_specification_examples\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [4, 9, 9, 10, 13] == [4, 9, 9, '*', '+', 10, ...]\nE     \nE     At index 3 diff: 10 != '*'\nE     Right contains 4 more items, first extra item: 10\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operand[1000000000000000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[+]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_single_binary_operation\n    assert shunting_yard([8, op, 2]) == [8, 2, op]\nE   AssertionError: assert [8, 2] == [8, 2, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[-]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_single_binary_operation\n    assert shunting_yard([8, op, 2]) == [8, 2, op]\nE   AssertionError: assert [8, 2] == [8, 2, '-']\nE     \nE     Right contains one more item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[*]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_single_binary_operation\n    assert shunting_yard([8, op, 2]) == [8, 2, op]\nE   AssertionError: assert [8, 2] == [8, 2, '*']\nE     \nE     Right contains one more item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_binary_operation[/]",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_single_binary_operation\n    assert shunting_yard([8, op, 2]) == [8, 2, op]\nE   AssertionError: assert [8, 2] == [8, 2, '/']\nE     \nE     Right contains one more item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[+-+]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '+', 3, '+']\nE     \nE     At index 2 diff: 3 != '+'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[+--]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '+', 3, '-']\nE     \nE     At index 2 diff: 3 != '+'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[--+]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '-', 3, '+']\nE     \nE     At index 2 diff: 3 != '-'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[---]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '-', 3, '-']\nE     \nE     At index 2 diff: 3 != '-'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[*-*]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '*']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[*-/]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '/']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[/-*]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '/', 3, '*']\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_precedence_is_left_associative[/-/]",
+        "outcome": "failed",
+        "message": "test_generated.py:74: in test_equal_precedence_is_left_associative\n    assert shunting_yard(tokens) == [1, 2, first, 3, second]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '/', 3, '/']\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[+-*]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_higher_precedence_second_binds_first\n    assert shunting_yard(tokens) == [1, 2, 3, high, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, 3, '*', '+']\nE     \nE     Right contains 2 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[+-/]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_higher_precedence_second_binds_first\n    assert shunting_yard(tokens) == [1, 2, 3, high, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, 3, '/', '+']\nE     \nE     Right contains 2 more items, first extra item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[--*]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_higher_precedence_second_binds_first\n    assert shunting_yard(tokens) == [1, 2, 3, high, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, 3, '*', '-']\nE     \nE     Right contains 2 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_second_binds_first[--/]",
+        "outcome": "failed",
+        "message": "test_generated.py:82: in test_higher_precedence_second_binds_first\n    assert shunting_yard(tokens) == [1, 2, 3, high, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, 3, '/', '-']\nE     \nE     Right contains 2 more items, first extra item: '/'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[*-+]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_higher_precedence_first_is_popped\n    assert shunting_yard(tokens) == [1, 2, high, 3, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '+']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[*--]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_higher_precedence_first_is_popped\n    assert shunting_yard(tokens) == [1, 2, high, 3, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '*', 3, '-']\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[/-+]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_higher_precedence_first_is_popped\n    assert shunting_yard(tokens) == [1, 2, high, 3, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '/', 3, '+']\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_higher_precedence_first_is_popped[/--]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_higher_precedence_first_is_popped\n    assert shunting_yard(tokens) == [1, 2, high, 3, low]\nE   AssertionError: assert [1, 2, 3] == [1, 2, '/', 3, '-']\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 2 more items, first extra item: 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens0-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, 3, '*', 4, '/', ...]\nE     \nE     At index 3 diff: 4 != '*'\nE     Right contains 3 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, '*', 3, 4, '*', ...]\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 3 more items, first extra item: 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, 3, '*', '-', 4, ...]\nE     \nE     At index 3 diff: 4 != '*'\nE     Right contains 3 more items, first extra item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, '+', 3, '-', 4, ...]\nE     \nE     At index 2 diff: 3 != '+'\nE     Right contains 3 more items, first extra item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4] == [1, 2, '/', 3, '*', 4, ...]\nE     \nE     At index 2 diff: 3 != '/'\nE     Right contains 3 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4, 5] == [1, 2, 3, '*', 4, '*', ...]\nE     \nE     At index 3 diff: 4 != '*'\nE     Right contains 4 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_expressions[tokens6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:127: in test_mixed_expressions\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [1, 2, 3, 4, 5, 6] == [1, 2, '*', 3, 4, '/', ...]\nE     \nE     At index 2 diff: 3 != '*'\nE     Right contains 5 more items, first extra item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_and_negative_operands_are_kept_as_operands",
+        "outcome": "failed",
+        "message": "test_generated.py:132: in test_zero_and_negative_operands_are_kept_as_operands\n    assert shunting_yard(tokens) == [0, -5, 0, \"*\", \"+\"]\nE   AssertionError: assert [0, -5, 0] == [0, -5, 0, '*', '+']\nE     \nE     Right contains 2 more items, first extra item: '*'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_operands",
+        "outcome": "failed",
+        "message": "test_generated.py:136: in test_repeated_operands\n    assert shunting_yard([2, \"*\", 2, \"+\", 2]) == [2, 2, \"*\", 2, \"+\"]\nE   AssertionError: assert [2, 2, 2] == [2, 2, '*', 2, '+']\nE     \nE     At index 2 diff: 2 != '*'\nE     Right contains 2 more items, first extra item: 2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returns_new_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_do_not_share_state",
+        "outcome": "failed",
+        "message": "test_generated.py:153: in test_repeated_calls_do_not_share_state\n    assert shunting_yard([1, \"+\", 2]) == [1, 2, \"+\"]\nE   AssertionError: assert [1, 2] == [1, 2, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_accepts_tuple_input",
+        "outcome": "failed",
+        "message": "test_generated.py:159: in test_accepts_tuple_input\n    assert shunting_yard((1, \"+\", 2)) == [1, 2, \"+\"]\nE   AssertionError: assert [1, 2] == [1, 2, '+']\nE     \nE     Right contains one more item: '+'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_left_associative_chain",
+        "outcome": "failed",
+        "message": "test_generated.py:168: in test_long_left_associative_chain\n    assert shunting_yard(tokens) == expected\nE   AssertionError: assert [0, 1, 2, 3, 4, 5, ...] == [0, 1, '-', 2, '-', 3, ...]\nE     \nE     At index 2 diff: 2 != '-'\nE     Right contains 499 more items, first extra item: '-'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_all_operator_combinations_preserve_value_and_order\n    assert len(result) == len(tokens)\nE   AssertionError: assert 2 == 3\nE    +  where 2 = len([97, 3])\nE    +  and   3 = len([97, '+', 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_all_operator_combinations_preserve_value_and_order\n    assert len(result) == len(tokens)\nE   AssertionError: assert 3 == 5\nE    +  where 3 = len([97, 3, 11])\nE    +  and   5 = len([97, '+', 3, '+', 11])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_all_operator_combinations_preserve_value_and_order\n    assert len(result) == len(tokens)\nE   AssertionError: assert 4 == 7\nE    +  where 4 = len([97, 3, 11, 5])\nE    +  and   7 = len([97, '+', 3, '+', 11, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_operator_combinations_preserve_value_and_order[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_all_operator_combinations_preserve_value_and_order\n    assert len(result) == len(tokens)\nE   AssertionError: assert 5 == 9\nE    +  where 5 = len([97, 3, 11, 5, 13])\nE    +  and   9 = len([97, '+', 3, '+', 11, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.6410000000032596,
+    "sandbox_error": null,
+    "log_tail": "tion_examples[tokens2-expected2] - As...\nFAILED test_generated.py::test_single_binary_operation[+] - AssertionError: a...\nFAILED test_generated.py::test_single_binary_operation[-] - AssertionError: a...\nFAILED test_generated.py::test_single_binary_operation[*] - AssertionError: a...\nFAILED test_generated.py::test_single_binary_operation[/] - AssertionError: a...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[+-+] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[+--] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[--+] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[---] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[*-*] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[*-/] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[/-*] - As...\nFAILED test_generated.py::test_equal_precedence_is_left_associative[/-/] - As...\nFAILED test_generated.py::test_higher_precedence_second_binds_first[+-*] - As...\nFAILED test_generated.py::test_higher_precedence_second_binds_first[+-/] - As...\nFAILED test_generated.py::test_higher_precedence_second_binds_first[--*] - As...\nFAILED test_generated.py::test_higher_precedence_second_binds_first[--/] - As...\nFAILED test_generated.py::test_higher_precedence_first_is_popped[*-+] - Asser...\nFAILED test_generated.py::test_higher_precedence_first_is_popped[*--] - Asser...\nFAILED test_generated.py::test_higher_precedence_first_is_popped[/-+] - Asser...\nFAILED test_generated.py::test_higher_precedence_first_is_popped[/--] - Asser...\nFAILED test_generated.py::test_mixed_expressions[tokens0-expected0] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens1-expected1] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens2-expected2] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens3-expected3] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens4-expected4] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens5-expected5] - Asserti...\nFAILED test_generated.py::test_mixed_expressions[tokens6-expected6] - Asserti...\nFAILED test_generated.py::test_zero_and_negative_operands_are_kept_as_operands\nFAILED test_generated.py::test_repeated_operands - AssertionError: assert [2,...\nFAILED test_generated.py::test_repeated_calls_do_not_share_state - AssertionE...\nFAILED test_generated.py::test_accepts_tuple_input - AssertionError: assert [...\nFAILED test_generated.py::test_long_left_associative_chain - AssertionError: ...\nFAILED test_generated.py::test_all_operator_combinations_preserve_value_and_order[1]\nFAILED test_generated.py::test_all_operator_combinations_preserve_value_and_order[2]\nFAILED test_generated.py::test_all_operator_combinations_preserve_value_and_order[3]\nFAILED test_generated.py::test_all_operator_combinations_preserve_value_and_order[4]\n39 failed, 9 passed in 0.55s\n"
+  }
+}

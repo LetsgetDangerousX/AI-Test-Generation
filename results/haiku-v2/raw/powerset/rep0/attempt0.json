@@ -1,0 +1,779 @@
+{
+  "prompt": "Write a pytest test file for the Python module `powerset`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from powerset import powerset`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nPower Set\n\nInput:\n    arr: A list\n\nPrecondition:\n    arr has no duplicate elements\n\nOutput:\n    A list of lists, each representing a different subset of arr. The empty set is always a subset of arr, and arr is always a subset of arr.\n\nExample:\n    >>> powerset(['a', 'b', 'c'])\n    [[], ['c'], ['b'], ['b', 'c'], ['a'], ['a', 'c'], ['a', 'b'], ['a', 'b', 'c']]\n\n## Source of `powerset.py` (line numbers for reference)\n   1 | \n   2 | def powerset(arr):\n   3 |     if arr:\n   4 |         first, *rest = arr\n   5 |         rest_subsets = powerset(rest)\n   6 |         return rest_subsets + [[first] + subset for subset in rest_subsets]\n   7 |     else:\n   8 |         return [[]]\n   9 |\n\n## Static analysis\n- def powerset(arr) (lines 2-8): 1 branch point(s); 1 loop(s); recursive",
+  "response": {
+    "text": "```python\nimport itertools\nimport random\n\nimport pytest\n\nfrom powerset import powerset\n\n\ndef _as_tuples(subsets):\n    return [tuple(s) for s in subsets]\n\n\ndef _expected_tuples(arr):\n    return [\n        tuple(c)\n        for k in range(len(arr) + 1)\n        for c in itertools.combinations(arr, k)\n    ]\n\n\n# --- Exact expected values -------------------------------------------------\n\ndef test_example_from_spec_exact_output():\n    assert powerset(['a', 'b', 'c']) == [\n        [],\n        ['c'],\n        ['b'],\n        ['b', 'c'],\n        ['a'],\n        ['a', 'c'],\n        ['a', 'b'],\n        ['a', 'b', 'c'],\n    ]\n\n\n@pytest.mark.parametrize(\n    \"arr, expected\",\n    [\n        ([], [[]]),\n        ([1], [[], [1]]),\n        (['x'], [[], ['x']]),\n        ([None], [[], [None]]),\n        ([1, 2], [[], [2], [1], [1, 2]]),\n        ([0, ''], [[], [''], [0], [0, '']]),\n        ([[1], [2]], [[], [[2]], [[1]], [[1], [2]]]),\n    ],\n)\ndef test_exact_small_outputs(arr, expected):\n    assert powerset(arr) == expected\n\n\n# --- Empty and single-element boundaries -----------------------------------\n\ndef test_empty_input_returns_exactly_one_empty_subset():\n    result = powerset([])\n    assert result == [[]]\n    assert len(result) == 1\n    assert result[0] == []\n    assert type(result[0]) is list\n\n\ndef test_single_element_returns_empty_and_singleton():\n    result = powerset([42])\n    assert len(result) == 2\n    assert [] in result\n    assert [42] in result\n\n\ndef test_result_always_contains_empty_set_and_full_set():\n    arr = [5, 6, 7, 8]\n    result = powerset(arr)\n    assert [] in result\n    assert list(arr) in result\n\n\n# --- Structural properties over sizes --------------------------------------\n\n@pytest.mark.parametrize(\"n\", range(0, 9))\ndef test_length_is_two_to_the_n(n):\n    arr = list(range(10, 10 + n))\n    assert len(powerset(arr)) == 2 ** n\n\n\n@pytest.mark.parametrize(\"n\", range(0, 7))\ndef test_matches_all_combinations_exactly(n):\n    arr = [f\"e{i}\" for i in range(n)]\n    result = powerset(arr)\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\n\n\n@pytest.mark.parametrize(\"n\", range(0, 7))\ndef test_all_subsets_are_distinct(n):\n    arr = list(range(n))\n    result = _as_tuples(powerset(arr))\n    assert len(set(result)) == 2 ** n\n\n\n@pytest.mark.parametrize(\"n\", range(1, 9))\ndef test_each_subset_is_a_list(n):\n    result = powerset(list(range(n)))\n    assert all(type(s) is list for s in result)\n\n\n@pytest.mark.parametrize(\"n\", range(1, 9))\ndef test_total_element_count_is_n_times_two_to_the_n_minus_one(n):\n    # Each element appears in exactly half of all subsets.\n    result = powerset(list(range(n)))\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\n\n\n@pytest.mark.parametrize(\"n\", range(1, 7))\ndef test_each_element_appears_in_exactly_half_of_subsets(n):\n    arr = list(range(n))\n    result = powerset(arr)\n    for x in arr:\n        assert sum(1 for s in result if x in s) == 2 ** (n - 1)\n\n\n@pytest.mark.parametrize(\"n\", range(0, 7))\ndef test_subsets_preserve_relative_order_of_input(n):\n    arr = [f\"v{i}\" for i in range(n)]\n    for s in powerset(arr):\n        assert s == [x for x in arr if x in s]\n\n\n# --- Element-value edge cases ----------------------------------------------\n\ndef test_falsy_elements_are_not_dropped():\n    arr = [0, '', None, ()]\n    result = powerset(arr)\n    assert len(result) == 16\n    assert [0] in result\n    assert [''] in result\n    assert [None] in result\n    assert [()] in result\n    assert [0, '', None, ()] in result\n\n\ndef test_mixed_element_types_are_handled():\n    arr = [1, '1', (1,), None, 2.5]\n    result = powerset(arr)\n    assert len(result) == 32\n    assert len(set(_as_tuples(result))) == 32\n    assert ['1', 2.5] in result\n    assert [(1,), None] in result\n\n\ndef test_negative_and_large_integers():\n    arr = [-1, 10**18, -10**18]\n    result = powerset(arr)\n    assert len(result) == 8\n    assert [-1, 10**18, -10**18] in result\n    assert [10**18] in result\n\n\n# --- Input handling and determinism ----------------------------------------\n\ndef test_input_list_is_not_mutated():\n    arr = [1, 2, 3, 4]\n    snapshot = list(arr)\n    powerset(arr)\n    assert arr == snapshot\n\n\ndef test_repeated_calls_are_deterministic():\n    arr = ['p', 'q', 'r', 's']\n    assert powerset(arr) == powerset(arr)\n\n\ndef test_returned_list_is_a_new_object_each_call():\n    arr = [1, 2]\n    first = powerset(arr)\n    second = powerset(arr)\n    assert first is not second\n    first.append(['junk'])\n    assert ['junk'] not in second\n    assert len(powerset(arr)) == 4\n\n\n# --- Seeded randomized property checks -------------------------------------\n\ndef test_seeded_random_arrays_match_combinations():\n    rng = random.Random(20240601)\n    for _ in range(25):\n        n = rng.randint(0, 8)\n        arr = rng.sample(range(1000), n)\n        result = powerset(arr)\n        assert len(result) == 2 ** n\n        assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\n\n\n# --- Moderate size boundary -------------------------------------------------\n\ndef test_twelve_elements_full_structure():\n    arr = list(range(12))\n    result = powerset(arr)\n    assert len(result) == 4096\n    assert result[0] == []\n    assert result[-1] == arr\n    assert len(set(_as_tuples(result))) == 4096\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1252,
+    "output_tokens": 5678,
+    "cost_usd": 0.0030892000000000003,
+    "duration_seconds": 25.60899999999674,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_example_from_spec_exact_output",
+      "test_exact_small_outputs",
+      "test_empty_input_returns_exactly_one_empty_subset",
+      "test_single_element_returns_empty_and_singleton",
+      "test_result_always_contains_empty_set_and_full_set",
+      "test_length_is_two_to_the_n",
+      "test_matches_all_combinations_exactly",
+      "test_all_subsets_are_distinct",
+      "test_each_subset_is_a_list",
+      "test_total_element_count_is_n_times_two_to_the_n_minus_one",
+      "test_each_element_appears_in_exactly_half_of_subsets",
+      "test_subsets_preserve_relative_order_of_input",
+      "test_falsy_elements_are_not_dropped",
+      "test_mixed_element_types_are_handled",
+      "test_negative_and_large_integers",
+      "test_input_list_is_not_mutated",
+      "test_repeated_calls_are_deterministic",
+      "test_returned_list_is_a_new_object_each_call",
+      "test_seeded_random_arrays_match_combinations",
+      "test_twelve_elements_full_structure"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_example_from_spec_exact_output",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr5-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr6-expected6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_exactly_one_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_returns_empty_and_singleton",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_always_contains_empty_set_and_full_set",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_elements_are_not_dropped",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_element_types_are_handled",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_and_large_integers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_list_is_a_new_object_each_call",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_arrays_match_combinations",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_twelve_elements_full_structure",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 2.547000000005937,
+    "sandbox_error": null,
+    "log_tail": ".......................................................................  [100%]\n71 passed in 0.37s\n"
+  },
+  "coverage": {
+    "num_statements": 7,
+    "covered_lines": 7,
+    "num_branches": 2,
+    "covered_branches": 2,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_example_from_spec_exact_output",
+        "outcome": "failed",
+        "message": "test_generated.py:24: in test_example_from_spec_exact_output\n    assert powerset(['a', 'b', 'c']) == [\nE   AssertionError: assert [['a', 'b', 'c']] == [[], ['c'], [...a', 'c'], ...]\nE     \nE     At index 0 diff: ['a', 'b', 'c'] != []\nE     Right contains 7 more items, first extra item: ['c']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   assert [[1]] == [[], [1]]\nE     \nE     At index 0 diff: [1] != []\nE     Right contains one more item: [1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr2-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   AssertionError: assert [['x']] == [[], ['x']]\nE     \nE     At index 0 diff: ['x'] != []\nE     Right contains one more item: ['x']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr3-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   assert [[None]] == [[], [None]]\nE     \nE     At index 0 diff: [None] != []\nE     Right contains one more item: [None]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr4-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   assert [[1, 2]] == [[], [2], [1], [1, 2]]\nE     \nE     At index 0 diff: [1, 2] != []\nE     Right contains 3 more items, first extra item: [2]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr5-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   AssertionError: assert [[0, '']] == [[], [''], [0], [0, '']]\nE     \nE     At index 0 diff: [0, ''] != []\nE     Right contains 3 more items, first extra item: ['']\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_exact_small_outputs[arr6-expected6]",
+        "outcome": "failed",
+        "message": "test_generated.py:49: in test_exact_small_outputs\n    assert powerset(arr) == expected\nE   assert [[[1], [2]]] == [[], [[2]], [[1]], [[1], [2]]]\nE     \nE     At index 0 diff: [[1], [2]] != []\nE     Right contains 3 more items, first extra item: [[2]]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_input_returns_exactly_one_empty_subset",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_returns_empty_and_singleton",
+        "outcome": "failed",
+        "message": "test_generated.py:64: in test_single_element_returns_empty_and_singleton\n    assert len(result) == 2\nE   assert 1 == 2\nE    +  where 1 = len([[42]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_always_contains_empty_set_and_full_set",
+        "outcome": "failed",
+        "message": "test_generated.py:72: in test_result_always_contains_empty_set_and_full_set\n    assert [] in result\nE   assert [] in [[5, 6, 7, 8]]"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 1)\nE    +  where 1 = len([[10]])\nE    +    where [[10]] = powerset([10])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 2)\nE    +  where 1 = len([[10, 11]])\nE    +    where [[10, 11]] = powerset([10, 11])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 3)\nE    +  where 1 = len([[10, 11, 12]])\nE    +    where [[10, 11, 12]] = powerset([10, 11, 12])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 4)\nE    +  where 1 = len([[10, 11, 12, 13]])\nE    +    where [[10, 11, 12, 13]] = powerset([10, 11, 12, 13])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 5)\nE    +  where 1 = len([[10, 11, 12, 13, 14]])\nE    +    where [[10, 11, 12, 13, 14]] = powerset([10, 11, 12, 13, 14])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 6)\nE    +  where 1 = len([[10, 11, 12, 13, 14, 15]])\nE    +    where [[10, 11, 12, 13, 14, 15]] = powerset([10, 11, 12, 13, 14, 15])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 7)\nE    +  where 1 = len([[10, 11, 12, 13, 14, 15, ...]])\nE    +    where [[10, 11, 12, 13, 14, 15, ...]] = powerset([10, 11, 12, 13, 14, 15, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_is_two_to_the_n[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_length_is_two_to_the_n\n    assert len(powerset(arr)) == 2 ** n\nE   assert 1 == (2 ** 8)\nE    +  where 1 = len([[10, 11, 12, 13, 14, 15, ...]])\nE    +    where [[10, 11, 12, 13, 14, 15, ...]] = powerset([10, 11, 12, 13, 14, 15, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0',)] == [(), ('e0',)]\nE     \nE     At index 0 diff: ('e0',) != ()\nE     Right contains one more item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0', 'e1')] == [(), ('e0',),...e1'), ('e1',)]\nE     \nE     At index 0 diff: ('e0', 'e1') != ()\nE     Right contains 3 more items, first extra item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0', 'e1', 'e2')] == [(), ('e0',),... ('e1',), ...]\nE     \nE     At index 0 diff: ('e0', 'e1', 'e2') != ()\nE     Right contains 7 more items, first extra item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0', 'e1', 'e2', 'e3')] == [(), ('e0',),...', 'e3'), ...]\nE     \nE     At index 0 diff: ('e0', 'e1', 'e2', 'e3') != ()\nE     Right contains 15 more items, first extra item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0', 'e1',..., 'e3', 'e4')] == [(), ('e0',),...', 'e4'), ...]\nE     \nE     At index 0 diff: ('e0', 'e1', 'e2', 'e3', 'e4') != ()\nE     Right contains 31 more items, first extra item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_all_combinations_exactly[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:88: in test_matches_all_combinations_exactly\n    assert sorted(_as_tuples(result)) == sorted(_expected_tuples(arr))\nE   AssertionError: assert [('e0', 'e1',..., 'e4', 'e5')] == [(), ('e0',),...', 'e4'), ...]\nE     \nE     At index 0 diff: ('e0', 'e1', 'e2', 'e3', 'e4', 'e5') != ()\nE     Right contains 63 more items, first extra item: ('e0',)\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[1]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 1)\nE    +  where 1 = len({(0,)})\nE    +    where {(0,)} = set([(0,)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 2)\nE    +  where 1 = len({(0, 1)})\nE    +    where {(0, 1)} = set([(0, 1)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 3)\nE    +  where 1 = len({(0, 1, 2)})\nE    +    where {(0, 1, 2)} = set([(0, 1, 2)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 4)\nE    +  where 1 = len({(0, 1, 2, 3)})\nE    +    where {(0, 1, 2, 3)} = set([(0, 1, 2, 3)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 5)\nE    +  where 1 = len({(0, 1, 2, 3, 4)})\nE    +    where {(0, 1, 2, 3, 4)} = set([(0, 1, 2, 3, 4)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_subsets_are_distinct[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:95: in test_all_subsets_are_distinct\n    assert len(set(result)) == 2 ** n\nE   assert 1 == (2 ** 6)\nE    +  where 1 = len({(0, 1, 2, 3, 4, 5)})\nE    +    where {(0, 1, 2, 3, 4, 5)} = set([(0, 1, 2, 3, 4, 5)])"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_subset_is_a_list[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 2 == (2 * (2 ** (2 - 1)))\nE    +  where 2 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed438c6c0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 3 == (3 * (2 ** (3 - 1)))\nE    +  where 3 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed438f780>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 4 == (4 * (2 ** (4 - 1)))\nE    +  where 4 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed438f100>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 5 == (5 * (2 ** (5 - 1)))\nE    +  where 5 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed44e4520>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 6 == (6 * (2 ** (6 - 1)))\nE    +  where 6 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed4295cb0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[7]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 7 == (7 * (2 ** (7 - 1)))\nE    +  where 7 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed4295490>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[8]",
+        "outcome": "failed",
+        "message": "test_generated.py:108: in test_total_element_count_is_n_times_two_to_the_n_minus_one\n    assert sum(len(s) for s in result) == n * 2 ** (n - 1)\nE   assert 8 == (8 * (2 ** (8 - 1)))\nE    +  where 8 = sum(<generator object test_total_element_count_is_n_times_two_to_the_n_minus_one.<locals>.<genexpr> at 0x767ed437e5a0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_each_element_appears_in_exactly_half_of_subsets\n    assert sum(1 for s in result if x in s) == 2 ** (n - 1)\nE   assert 1 == (2 ** (2 - 1))\nE    +  where 1 = sum(<generator object test_each_element_appears_in_exactly_half_of_subsets.<locals>.<genexpr> at 0x767ed437f440>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_each_element_appears_in_exactly_half_of_subsets\n    assert sum(1 for s in result if x in s) == 2 ** (n - 1)\nE   assert 1 == (2 ** (3 - 1))\nE    +  where 1 = sum(<generator object test_each_element_appears_in_exactly_half_of_subsets.<locals>.<genexpr> at 0x767ed437cc70>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_each_element_appears_in_exactly_half_of_subsets\n    assert sum(1 for s in result if x in s) == 2 ** (n - 1)\nE   assert 1 == (2 ** (4 - 1))\nE    +  where 1 = sum(<generator object test_each_element_appears_in_exactly_half_of_subsets.<locals>.<genexpr> at 0x767ed437d2f0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_each_element_appears_in_exactly_half_of_subsets\n    assert sum(1 for s in result if x in s) == 2 ** (n - 1)\nE   assert 1 == (2 ** (5 - 1))\nE    +  where 1 = sum(<generator object test_each_element_appears_in_exactly_half_of_subsets.<locals>.<genexpr> at 0x767ed41f35e0>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:116: in test_each_element_appears_in_exactly_half_of_subsets\n    assert sum(1 for s in result if x in s) == 2 ** (n - 1)\nE   assert 1 == (2 ** (6 - 1))\nE    +  where 1 = sum(<generator object test_each_element_appears_in_exactly_half_of_subsets.<locals>.<genexpr> at 0x767ed42de670>)"
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subsets_preserve_relative_order_of_input[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_falsy_elements_are_not_dropped",
+        "outcome": "failed",
+        "message": "test_generated.py:131: in test_falsy_elements_are_not_dropped\n    assert len(result) == 16\nE   AssertionError: assert 1 == 16\nE    +  where 1 = len([[0, '', None, ()]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_mixed_element_types_are_handled",
+        "outcome": "failed",
+        "message": "test_generated.py:142: in test_mixed_element_types_are_handled\n    assert len(result) == 32\nE   AssertionError: assert 1 == 32\nE    +  where 1 = len([[1, '1', (1,), None, 2.5]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_and_large_integers",
+        "outcome": "failed",
+        "message": "test_generated.py:151: in test_negative_and_large_integers\n    assert len(result) == 8\nE   assert 1 == 8\nE    +  where 1 = len([[-1, 1000000000000000000, -1000000000000000000]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_deterministic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_returned_list_is_a_new_object_each_call",
+        "outcome": "failed",
+        "message": "test_generated.py:177: in test_returned_list_is_a_new_object_each_call\n    assert len(powerset(arr)) == 4\nE   assert 1 == 4\nE    +  where 1 = len([[1, 2]])\nE    +    where [[1, 2]] = powerset([1, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_seeded_random_arrays_match_combinations",
+        "outcome": "failed",
+        "message": "test_generated.py:188: in test_seeded_random_arrays_match_combinations\n    assert len(result) == 2 ** n\nE   assert 1 == (2 ** 1)\nE    +  where 1 = len([[466]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_twelve_elements_full_structure",
+        "outcome": "failed",
+        "message": "test_generated.py:197: in test_twelve_elements_full_structure\n    assert len(result) == 4096\nE   assert 1 == 4096\nE    +  where 1 = len([[0, 1, 2, 3, 4, 5, ...]])"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 4.312999999994645,
+    "sandbox_error": null,
+    "log_tail": "== (2 ** 2)\nFAILED test_generated.py::test_length_is_two_to_the_n[3] - assert 1 == (2 ** 3)\nFAILED test_generated.py::test_length_is_two_to_the_n[4] - assert 1 == (2 ** 4)\nFAILED test_generated.py::test_length_is_two_to_the_n[5] - assert 1 == (2 ** 5)\nFAILED test_generated.py::test_length_is_two_to_the_n[6] - assert 1 == (2 ** 6)\nFAILED test_generated.py::test_length_is_two_to_the_n[7] - assert 1 == (2 ** 7)\nFAILED test_generated.py::test_length_is_two_to_the_n[8] - assert 1 == (2 ** 8)\nFAILED test_generated.py::test_matches_all_combinations_exactly[1] - Assertio...\nFAILED test_generated.py::test_matches_all_combinations_exactly[2] - Assertio...\nFAILED test_generated.py::test_matches_all_combinations_exactly[3] - Assertio...\nFAILED test_generated.py::test_matches_all_combinations_exactly[4] - Assertio...\nFAILED test_generated.py::test_matches_all_combinations_exactly[5] - Assertio...\nFAILED test_generated.py::test_matches_all_combinations_exactly[6] - Assertio...\nFAILED test_generated.py::test_all_subsets_are_distinct[1] - assert 1 == (2 *...\nFAILED test_generated.py::test_all_subsets_are_distinct[2] - assert 1 == (2 *...\nFAILED test_generated.py::test_all_subsets_are_distinct[3] - assert 1 == (2 *...\nFAILED test_generated.py::test_all_subsets_are_distinct[4] - assert 1 == (2 *...\nFAILED test_generated.py::test_all_subsets_are_distinct[5] - assert 1 == (2 *...\nFAILED test_generated.py::test_all_subsets_are_distinct[6] - assert 1 == (2 *...\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[2]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[3]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[4]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[5]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[6]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[7]\nFAILED test_generated.py::test_total_element_count_is_n_times_two_to_the_n_minus_one[8]\nFAILED test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[2]\nFAILED test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[3]\nFAILED test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[4]\nFAILED test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[5]\nFAILED test_generated.py::test_each_element_appears_in_exactly_half_of_subsets[6]\nFAILED test_generated.py::test_falsy_elements_are_not_dropped - AssertionErro...\nFAILED test_generated.py::test_mixed_element_types_are_handled - AssertionErr...\nFAILED test_generated.py::test_negative_and_large_integers - assert 1 == 8\nFAILED test_generated.py::test_returned_list_is_a_new_object_each_call - asse...\nFAILED test_generated.py::test_seeded_random_arrays_match_combinations - asse...\nFAILED test_generated.py::test_twelve_elements_full_structure - assert 1 == 4096\n47 failed, 24 passed in 1.48s\n"
+  }
+}

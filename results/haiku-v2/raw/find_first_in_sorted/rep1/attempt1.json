@@ -1,0 +1,1171 @@
+{
+  "prompt": "Write a pytest test file for the Python module `find_first_in_sorted`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from find_first_in_sorted import find_first_in_sorted`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nFancy Binary Search\nfancy-binsearch\n\n\nInput:\n    arr: A sorted list of ints\n    x: A value to find\n\nOutput:\n    The lowest index i such that arr[i] == x, or -1 if x not in arr\n\nExample:\n    >>> find_first_in_sorted([3, 4, 5, 5, 5, 5, 6], 5)\n    2\n\n## Source of `find_first_in_sorted.py` (line numbers for reference)\n   1 | \n   2 | def find_first_in_sorted(arr, x):\n   3 |     lo = 0\n   4 |     hi = len(arr)\n   5 | \n   6 |     while lo < hi:\n   7 |         mid = (lo + hi) // 2\n   8 | \n   9 |         if x == arr[mid] and (mid == 0 or x != arr[mid - 1]):\n  10 |             return mid\n  11 | \n  12 |         elif x <= arr[mid]:\n  13 |             hi = mid\n  14 | \n  15 |         else:\n  16 |             lo = mid + 1\n  17 | \n  18 |     return -1\n  19 |\n\n## Static analysis\n- def find_first_in_sorted(arr, x) (lines 2-18): 4 branch point(s); 1 loop(s)\n\n## Your previous test file\n```python\nimport itertools\nimport threading\n\nimport pytest\n\nfrom find_first_in_sorted import find_first_in_sorted\n\n\nTIMEOUT_SECONDS = 2.0\n\n\ndef find(arr, x):\n    \"\"\"Call the function in a daemon thread so an infinite loop fails the test\n    instead of hanging the whole run.\"\"\"\n    outcome = {}\n\n    def target():\n        try:\n            outcome[\"value\"] = find_first_in_sorted(arr, x)\n        except BaseException as exc:  # re-raised in the main thread below\n            outcome[\"error\"] = exc\n\n    worker = threading.Thread(target=target, daemon=True)\n    worker.start()\n    worker.join(TIMEOUT_SECONDS)\n    if worker.is_alive():\n        pytest.fail(f\"find_first_in_sorted did not return within {TIMEOUT_SECONDS}s\")\n    if \"error\" in outcome:\n        raise outcome[\"error\"]\n    return outcome[\"value\"]\n\n\ndef reference(arr, x):\n    \"\"\"Obvious linear-scan oracle for the lowest index of x.\"\"\"\n    for i, v in enumerate(arr):\n        if v == x:\n            return i\n    return -1\n\n\n# ---------------------------------------------------------------------------\n# Spec example and basic found / not-found cases\n# ---------------------------------------------------------------------------\n\ndef test_spec_example_returns_first_of_duplicate_run():\n    assert find([3, 4, 5, 5, 5, 5, 6], 5) == 2\n\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([1, 2, 3], 1, 0),\n        ([1, 2, 3], 2, 1),\n        ([1, 2, 3], 3, 2),\n        ([1, 2, 3, 4, 5], 4, 3),\n        ([1, 2, 3, 4, 5], 5, 4),\n    ],\n)\ndef test_unique_values_return_their_index(arr, x, expected):\n    assert find(arr, x) == expected\n\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([1, 2, 2, 3], 2, 1),\n        ([2, 2, 2, 2], 2, 0),\n        ([1, 1, 1, 2], 1, 0),\n        ([1, 2, 2, 2], 2, 1),\n        ([0, 0, 1, 1, 2, 2], 1, 2),\n        ([0, 0, 1, 1, 2, 2], 2, 4),\n        ([0, 0, 1, 1, 2, 2], 0, 0),\n    ],\n)\ndef test_duplicates_return_lowest_index(arr, x, expected):\n    assert find(arr, x) == expected\n\n\n@pytest.mark.parametrize(\n    \"arr, x\",\n    [\n        ([1, 3, 5, 7], 2),\n        ([1, 3, 5, 7], 4),\n        ([1, 3, 5, 7], 6),\n        ([1, 3, 5, 7], 0),\n        ([1, 3, 5, 7], 8),\n        ([1, 3, 5, 7], -100),\n        ([1, 3, 5, 7], 100),\n    ],\n)\ndef test_absent_values_return_minus_one(arr, x):\n    assert find(arr, x) == -1\n\n\n# ---------------------------------------------------------------------------\n# Empty and single-element inputs\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [0, 1, -1, 5, 10**18])\ndef test_empty_list_returns_minus_one(x):\n    assert find([], x) == -1\n\n\ndef test_single_element_found():\n    assert find([7], 7) == 0\n\n\n@pytest.mark.parametrize(\"x\", [6, 8, -7, 0])\ndef test_single_element_not_found(x):\n    assert find([7], x) == -1\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 8, 16])\ndef test_all_equal_single_run_returns_zero(n):\n    assert find([9] * n, 9) == 0\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 8, 16])\ndef test_all_equal_list_absent_value_returns_minus_one(n):\n    assert find([9] * n, 8) == -1\n    assert find([9] * n, 10) == -1\n\n\n# ---------------------------------------------------------------------------\n# Boundary positions: first, last, and length-boundary sizes\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33])\ndef test_unique_sorted_list_every_index_found(n):\n    arr = list(range(n))\n    for i in range(n):\n        assert find(arr, i) == i, f\"n={n}, index={i}\"\n    assert find(arr, -1) == -1\n    assert find(arr, n) == -1\n\n\ndef test_length_two_first_element_found():\n    assert find([1, 2], 1) == 0\n\n\ndef test_length_two_last_element_found():\n    assert find([1, 2], 2) == 1\n\n\ndef test_length_two_equal_elements_return_zero():\n    assert find([4, 4], 4) == 0\n\n\ndef test_last_element_unique_is_found():\n    assert find([1, 2, 3, 4, 5, 6, 7, 8, 9], 9) == 8\n\n\ndef test_first_element_unique_is_found():\n    assert find([0, 2, 4, 6, 8, 10], 0) == 0\n\n\ndef test_value_just_below_first_element_absent():\n    assert find([5, 6, 7], 4) == -1\n\n\ndef test_value_just_above_last_element_absent():\n    assert find([5, 6, 7], 8) == -1\n\n\n# ---------------------------------------------------------------------------\n# Negative numbers and extreme magnitudes\n# ---------------------------------------------------------------------------\n\ndef test_negative_duplicates_return_lowest_index():\n    assert find([-5, -3, -3, 0, 2], -3) == 1\n\n\ndef test_negative_absent_value_returns_minus_one():\n    assert find([-5, -3, -3, 0, 2], -4) == -1\n\n\ndef test_zero_crossing_duplicates():\n    assert find([-2, -1, 0, 0, 0, 1], 0) == 2\n\n\ndef test_huge_magnitude_values():\n    big = 2**63\n    arr = [-big, 0, big - 1, big - 1, big + 5]\n    assert find(arr, -big) == 0\n    assert find(arr, big - 1) == 2\n    assert find(arr, big + 5) == 4\n    assert find(arr, big) == -1\n\n\n# ---------------------------------------------------------------------------\n# Exhaustive comparison against the oracle\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", list(range(0, 9)))\ndef test_exhaustive_small_sorted_lists_match_reference(n):\n    # All non-decreasing lists of length n drawn from values 0..3.\n    for combo in itertools.combinations_with_replacement(range(4), n):\n        arr = list(combo)\n        for x in range(-1, 5):\n            assert find(arr, x) == reference(arr, x), f\"arr={arr}, x={x}\"\n\n\n# ---------------------------------------------------------------------------\n# Larger inputs\n# ---------------------------------------------------------------------------\n\ndef test_large_input_with_runs_of_four():\n    arr = [i // 4 for i in range(200_000)]  # values 0..49999, each repeated 4 times\n    assert find(arr, 0) == 0\n    assert find(arr, 1) == 4\n    assert find(arr, 12345) == 4 * 12345\n    assert find(arr, 49999) == 4 * 49999\n    assert find(arr, 50000) == -1\n    assert find(arr, -1) == -1\n\n\ndef test_large_input_unique_values_every_sampled_index():\n    arr = list(range(0, 300_000, 3))  # 0, 3, 6, ...\n    for i in (0, 1, 2, 999, 150_000, len(arr) - 2, len(arr) - 1):\n        assert find(arr, arr[i]) == i\n    assert find(arr, 1) == -1\n    assert find(arr, 300_000) == -1\n\n\n# ---------------------------------------------------------------------------\n# Return type and input handling\n# ---------------------------------------------------------------------------\n\ndef test_return_type_is_int_when_found():\n    result = find([1, 2, 2, 3], 2)\n    assert type(result) is int\n    assert result == 1\n\n\ndef test_return_type_is_int_when_not_found():\n    result = find([1, 2, 2, 3], 9)\n    assert type(result) is int\n    assert result == -1\n\n\ndef test_input_list_is_not_modified():\n    arr = [1, 2, 2, 2, 3, 5, 8]\n    snapshot = list(arr)\n    find(arr, 2)\n    find(arr, 4)\n    assert arr == snapshot\n\n\ndef test_tuple_input_is_supported():\n    assert find((1, 2, 2, 3), 2) == 1\n    assert find((1, 2, 2, 3), 7) == -1\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        find(None, 1)\n```\n\n## Execution feedback\nThe previous file was run against the implementation above, which is assumed to be correct. A test that fails or errors on it has a wrong expectation or misuses the API: fix it or remove it. Keep the tests that pass. Then add tests that exercise the uncovered lines and branches listed below.\n\nResults: 81 of 82 tests passed.\n\n- test_generated.py::test_large_input_unique_values_every_sampled_index: FAILED\ntest_generated.py:220: in test_large_input_unique_values_every_sampled_index\n    assert find(arr, arr[i]) == i\nE   IndexError: list index out of range\n\nCoverage of the passing tests: 100% of lines, 100% of branches.\n\nReturn the complete revised test file.",
+  "response": {
+    "text": "```python\nimport itertools\nimport threading\n\nimport pytest\n\nfrom find_first_in_sorted import find_first_in_sorted\n\n\nTIMEOUT_SECONDS = 2.0\n\n\ndef find(arr, x):\n    \"\"\"Call the function in a daemon thread so an infinite loop fails the test\n    instead of hanging the whole run.\"\"\"\n    outcome = {}\n\n    def target():\n        try:\n            outcome[\"value\"] = find_first_in_sorted(arr, x)\n        except BaseException as exc:  # re-raised in the main thread below\n            outcome[\"error\"] = exc\n\n    worker = threading.Thread(target=target, daemon=True)\n    worker.start()\n    worker.join(TIMEOUT_SECONDS)\n    if worker.is_alive():\n        pytest.fail(f\"find_first_in_sorted did not return within {TIMEOUT_SECONDS}s\")\n    if \"error\" in outcome:\n        raise outcome[\"error\"]\n    return outcome[\"value\"]\n\n\ndef reference(arr, x):\n    \"\"\"Obvious linear-scan oracle for the lowest index of x.\"\"\"\n    for i, v in enumerate(arr):\n        if v == x:\n            return i\n    return -1\n\n\n# ---------------------------------------------------------------------------\n# Spec example and basic found / not-found cases\n# ---------------------------------------------------------------------------\n\ndef test_spec_example_returns_first_of_duplicate_run():\n    assert find([3, 4, 5, 5, 5, 5, 6], 5) == 2\n\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([1, 2, 3], 1, 0),\n        ([1, 2, 3], 2, 1),\n        ([1, 2, 3], 3, 2),\n        ([1, 2, 3, 4, 5], 4, 3),\n        ([1, 2, 3, 4, 5], 5, 4),\n    ],\n)\ndef test_unique_values_return_their_index(arr, x, expected):\n    assert find(arr, x) == expected\n\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([1, 2, 2, 3], 2, 1),\n        ([2, 2, 2, 2], 2, 0),\n        ([1, 1, 1, 2], 1, 0),\n        ([1, 2, 2, 2], 2, 1),\n        ([0, 0, 1, 1, 2, 2], 1, 2),\n        ([0, 0, 1, 1, 2, 2], 2, 4),\n        ([0, 0, 1, 1, 2, 2], 0, 0),\n    ],\n)\ndef test_duplicates_return_lowest_index(arr, x, expected):\n    assert find(arr, x) == expected\n\n\n@pytest.mark.parametrize(\n    \"arr, x\",\n    [\n        ([1, 3, 5, 7], 2),\n        ([1, 3, 5, 7], 4),\n        ([1, 3, 5, 7], 6),\n        ([1, 3, 5, 7], 0),\n        ([1, 3, 5, 7], 8),\n        ([1, 3, 5, 7], -100),\n        ([1, 3, 5, 7], 100),\n    ],\n)\ndef test_absent_values_return_minus_one(arr, x):\n    assert find(arr, x) == -1\n\n\n# ---------------------------------------------------------------------------\n# Empty and single-element inputs\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"x\", [0, 1, -1, 5, 10**18])\ndef test_empty_list_returns_minus_one(x):\n    assert find([], x) == -1\n\n\ndef test_single_element_found():\n    assert find([7], 7) == 0\n\n\n@pytest.mark.parametrize(\"x\", [6, 8, -7, 0])\ndef test_single_element_not_found(x):\n    assert find([7], x) == -1\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 8, 16])\ndef test_all_equal_single_run_returns_zero(n):\n    assert find([9] * n, 9) == 0\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 8, 16])\ndef test_all_equal_list_absent_value_returns_minus_one(n):\n    assert find([9] * n, 8) == -1\n    assert find([9] * n, 10) == -1\n\n\n# ---------------------------------------------------------------------------\n# Boundary positions: first, last, and length-boundary sizes\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33])\ndef test_unique_sorted_list_every_index_found(n):\n    arr = list(range(n))\n    for i in range(n):\n        assert find(arr, i) == i, f\"n={n}, index={i}\"\n    assert find(arr, -1) == -1\n    assert find(arr, n) == -1\n\n\ndef test_length_two_first_element_found():\n    assert find([1, 2], 1) == 0\n\n\ndef test_length_two_last_element_found():\n    assert find([1, 2], 2) == 1\n\n\ndef test_length_two_equal_elements_return_zero():\n    assert find([4, 4], 4) == 0\n\n\ndef test_last_element_unique_is_found():\n    assert find([1, 2, 3, 4, 5, 6, 7, 8, 9], 9) == 8\n\n\ndef test_first_element_unique_is_found():\n    assert find([0, 2, 4, 6, 8, 10], 0) == 0\n\n\ndef test_value_just_below_first_element_absent():\n    assert find([5, 6, 7], 4) == -1\n\n\ndef test_value_just_above_last_element_absent():\n    assert find([5, 6, 7], 8) == -1\n\n\n@pytest.mark.parametrize(\n    \"arr, x, expected\",\n    [\n        ([5, 5, 5, 6], 5, 0),          # run at the very start, found by midpoint search\n        ([4, 6, 6, 6], 6, 1),          # run at the very end, not at the midpoint\n        ([1, 2, 3, 3, 3, 3, 3, 3], 3, 2),  # run spanning the midpoint\n        ([1, 1, 2, 3, 4, 5, 6, 7], 1, 0),  # duplicate at index 0 and 1 only\n        ([1, 2, 3, 4, 5, 7, 7], 7, 5),     # duplicate pair at the end\n    ],\n)\ndef test_duplicate_runs_at_various_positions(arr, x, expected):\n    assert find(arr, x) == expected\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 17])\ndef test_run_of_value_ending_at_last_index(n):\n    # Unique prefix followed by a run that reaches the last index.\n    arr = list(range(n - 1)) + [n + 10]\n    assert find(arr, n + 10) == n - 1\n    arr2 = [0] + [5] * (n - 1)\n    assert find(arr2, 5) == 1\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 17])\ndef test_run_of_value_starting_at_index_zero(n):\n    arr = [2] * n + [3]\n    assert find(arr, 2) == 0\n    assert find(arr, 3) == n\n\n\n# ---------------------------------------------------------------------------\n# Negative numbers and extreme magnitudes\n# ---------------------------------------------------------------------------\n\ndef test_negative_duplicates_return_lowest_index():\n    assert find([-5, -3, -3, 0, 2], -3) == 1\n\n\ndef test_negative_absent_value_returns_minus_one():\n    assert find([-5, -3, -3, 0, 2], -4) == -1\n\n\ndef test_zero_crossing_duplicates():\n    assert find([-2, -1, 0, 0, 0, 1], 0) == 2\n\n\ndef test_huge_magnitude_values():\n    big = 2**63\n    arr = [-big, 0, big - 1, big - 1, big + 5]\n    assert find(arr, -big) == 0\n    assert find(arr, big - 1) == 2\n    assert find(arr, big + 5) == 4\n    assert find(arr, big) == -1\n\n\n# ---------------------------------------------------------------------------\n# Exhaustive comparison against the oracle\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", list(range(0, 9)))\ndef test_exhaustive_small_sorted_lists_match_reference(n):\n    # All non-decreasing lists of length n drawn from values 0..3.\n    for combo in itertools.combinations_with_replacement(range(4), n):\n        arr = list(combo)\n        for x in range(-1, 5):\n            assert find(arr, x) == reference(arr, x), f\"arr={arr}, x={x}\"\n\n\n# ---------------------------------------------------------------------------\n# Larger inputs\n# ---------------------------------------------------------------------------\n\ndef test_large_input_with_runs_of_four():\n    arr = [i // 4 for i in range(200_000)]  # values 0..49999, each repeated 4 times\n    assert find(arr, 0) == 0\n    assert find(arr, 1) == 4\n    assert find(arr, 12345) == 4 * 12345\n    assert find(arr, 49999) == 4 * 49999\n    assert find(arr, 50000) == -1\n    assert find(arr, -1) == -1\n\n\ndef test_large_input_unique_values_every_sampled_index():\n    arr = list(range(0, 300_000, 3))  # 0, 3, 6, ... ; length 100_000\n    last = len(arr) - 1\n    for i in (0, 1, 2, 999, 50_000, 99_998, last):\n        assert find(arr, arr[i]) == i\n    assert find(arr, 1) == -1\n    assert find(arr, 300_000) == -1\n\n\n# ---------------------------------------------------------------------------\n# Return type and input handling\n# ---------------------------------------------------------------------------\n\ndef test_return_type_is_int_when_found():\n    result = find([1, 2, 2, 3], 2)\n    assert type(result) is int\n    assert result == 1\n\n\ndef test_return_type_is_int_when_not_found():\n    result = find([1, 2, 2, 3], 9)\n    assert type(result) is int\n    assert result == -1\n\n\ndef test_input_list_is_not_modified():\n    arr = [1, 2, 2, 2, 3, 5, 8]\n    snapshot = list(arr)\n    find(arr, 2)\n    find(arr, 4)\n    assert arr == snapshot\n\n\ndef test_tuple_input_is_supported():\n    assert find((1, 2, 2, 3), 2) == 1\n    assert find((1, 2, 2, 3), 7) == -1\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        find(None, 1)\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 4692,
+    "output_tokens": 4089,
+    "cost_usd": 0.0029827,
+    "duration_seconds": 17.110000000000582,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example_returns_first_of_duplicate_run",
+      "test_unique_values_return_their_index",
+      "test_duplicates_return_lowest_index",
+      "test_absent_values_return_minus_one",
+      "test_empty_list_returns_minus_one",
+      "test_single_element_found",
+      "test_single_element_not_found",
+      "test_all_equal_single_run_returns_zero",
+      "test_all_equal_list_absent_value_returns_minus_one",
+      "test_unique_sorted_list_every_index_found",
+      "test_length_two_first_element_found",
+      "test_length_two_last_element_found",
+      "test_length_two_equal_elements_return_zero",
+      "test_last_element_unique_is_found",
+      "test_first_element_unique_is_found",
+      "test_value_just_below_first_element_absent",
+      "test_value_just_above_last_element_absent",
+      "test_duplicate_runs_at_various_positions",
+      "test_run_of_value_ending_at_last_index",
+      "test_run_of_value_starting_at_index_zero",
+      "test_negative_duplicates_return_lowest_index",
+      "test_negative_absent_value_returns_minus_one",
+      "test_zero_crossing_duplicates",
+      "test_huge_magnitude_values",
+      "test_exhaustive_small_sorted_lists_match_reference",
+      "test_large_input_with_runs_of_four",
+      "test_large_input_unique_values_every_sampled_index",
+      "test_return_type_is_int_when_found",
+      "test_return_type_is_int_when_not_found",
+      "test_input_list_is_not_modified",
+      "test_tuple_input_is_supported",
+      "test_none_input_raises_type_error"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_returns_first_of_duplicate_run",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr3-4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr4-5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr1-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr2-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr5-2-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr6-0-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr0-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr1-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr2-6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr3-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr4-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr5--100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr6-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[1000000000000000000]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[-7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_first_element_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_last_element_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_equal_elements_return_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_last_element_unique_is_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_first_element_unique_is_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_value_just_below_first_element_absent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_value_just_above_last_element_absent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr0-5-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr1-6-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr3-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr4-7-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_duplicates_return_lowest_index",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_absent_value_returns_minus_one",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_crossing_duplicates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_huge_magnitude_values",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_with_runs_of_four",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_unique_values_every_sampled_index",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_when_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_when_not_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_modified",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_supported",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 3.625,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 66%]\n.....................................                                    [100%]\n109 passed in 1.70s\n"
+  },
+  "coverage": {
+    "num_statements": 12,
+    "covered_lines": 12,
+    "num_branches": 6,
+    "covered_branches": 6,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example_returns_first_of_duplicate_run",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr0-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr1-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr2-3-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr3-4-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_values_return_their_index[arr4-5-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr0-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr1-2-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr2-1-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr3-2-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr4-1-2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr5-2-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicates_return_lowest_index[arr6-0-0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr0-2]",
+        "outcome": "crashed",
+        "message": "test started but did not finish (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr1-4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr2-6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr3-0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr4-8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr5--100]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_absent_values_return_minus_one[arr6-100]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_list_returns_minus_one[1000000000000000000]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[-7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_element_not_found[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_single_run_returns_zero[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_all_equal_list_absent_value_returns_minus_one[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[15]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[17]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[31]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[32]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_unique_sorted_list_every_index_found[33]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_first_element_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_last_element_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_length_two_equal_elements_return_zero",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_last_element_unique_is_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_first_element_unique_is_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_value_just_below_first_element_absent",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_value_just_above_last_element_absent",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr0-5-0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr1-6-1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr2-3-2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr3-1-0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_runs_at_various_positions[arr4-7-5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_ending_at_last_index[17]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[9]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[10]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[16]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_run_of_value_starting_at_index_zero[17]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_duplicates_return_lowest_index",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_absent_value_returns_minus_one",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_crossing_duplicates",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_huge_magnitude_values",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[0]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[1]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[2]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[3]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[4]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[5]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[6]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[7]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_exhaustive_small_sorted_lists_match_reference[8]",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_with_runs_of_four",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_input_unique_values_every_sampled_index",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_when_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_return_type_is_int_when_not_found",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_is_not_modified",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_supported",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "crashed",
+        "message": "collected but never reported (process killed?)"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 3,
+    "timed_out": false,
+    "duration_seconds": 6.452999999994063,
+    "sandbox_error": null,
+    "log_tail": "kages/_pytest/nodes.py\", line 456, in _repr_failure_py\nINTERNALERROR>     return excinfo.getrepr(\nINTERNALERROR>            ^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 690, in getrepr\nINTERNALERROR>     return fmt.repr_excinfo(self)\nINTERNALERROR>            ^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 1058, in repr_excinfo\nINTERNALERROR>     reprtraceback = self.repr_traceback(excinfo_)\nINTERNALERROR>                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 992, in repr_traceback\nINTERNALERROR>     self.repr_traceback_entry(entry, excinfo if last == entry else None)\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 930, in repr_traceback_entry\nINTERNALERROR>     source = self._getentrysource(entry)\nINTERNALERROR>              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 828, in _getentrysource\nINTERNALERROR>     source = entry.getsource(self.astcache)\nINTERNALERROR>              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 252, in getsource\nINTERNALERROR>     source = self.frame.code.fullsource\nINTERNALERROR>              ^^^^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/code.py\", line 108, in fullsource\nINTERNALERROR>     full, _ = findsource(self.raw)\nINTERNALERROR>               ^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/_code/source.py\", line 118, in findsource\nINTERNALERROR>     sourcelines, lineno = inspect.findsource(obj)\nINTERNALERROR>                           ^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/inspect.py\", line 1090, in findsource\nINTERNALERROR>     module = getmodule(object, file)\nINTERNALERROR>              ^^^^^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"/usr/local/lib/python3.12/inspect.py\", line 1016, in getmodule\nINTERNALERROR>     os.path.realpath(f)] = module.__name__\nINTERNALERROR>     ^^^^^^^^^^^^^^^^^^^\nINTERNALERROR>   File \"<frozen posixpath>\", line 427, in realpath\nINTERNALERROR>   File \"<frozen posixpath>\", line 462, in _joinrealpath\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/pytest_timeout.py\", line 313, in handler\nINTERNALERROR>     timeout_sigalrm(item, settings)\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/pytest_timeout.py\", line 498, in timeout_sigalrm\nINTERNALERROR>     pytest.fail(\"Timeout >%ss\" % settings.timeout)\nINTERNALERROR>   File \"/usr/local/lib/python3.12/site-packages/_pytest/outcomes.py\", line 178, in fail\nINTERNALERROR>     raise Failed(msg=reason, pytrace=pytrace)\nINTERNALERROR> Failed: Timeout >3.0s\n\n13 passed in 3.45s\n"
+  }
+}

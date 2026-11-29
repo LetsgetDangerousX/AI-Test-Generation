@@ -1,0 +1,513 @@
+{
+  "prompt": "Write a pytest test file for the Python module `wrap`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from wrap import wrap`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nWrap Text\n\nGiven a long string and a column width, break the string on spaces into a list of lines such that each line is no longer than the column width.\n\nInput:\n    text: The starting text.\n    cols: The target column width, i.e. the maximum length of any single line after wrapping.\n\nPrecondition:\n    cols > 0.\n\nOutput:\n    An ordered list of strings, each no longer than the column width, such that the concatenation of the strings returns the original text,\nand such that no word in the original text is broken into two parts unless necessary.  The original amount of spaces are preserved (e.g. spaces\nat the start or end of each line aren't trimmed.),Wrapping Text\n\n## Source of `wrap.py` (line numbers for reference)\n   1 | \n   2 | def wrap(text, cols):\n   3 |     lines = []\n   4 |     while len(text) > cols:\n   5 |         end = text.rfind(' ', 0, cols + 1)\n   6 |         if end == -1:\n   7 |             end = cols\n   8 |         line, text = text[:end], text[end:]\n   9 |         lines.append(line)\n  10 | \n  11 |     lines.append(text)\n  12 |     return lines\n  13 |\n\n## Static analysis\n- def wrap(text, cols) (lines 2-12): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom wrap import wrap\n\n# Known defect: if the remaining text starts with a space, is longer than cols,\n# and has no other space at indices 1..cols (e.g. wrap(\"hello world\", 5)),\n# the implementation never terminates. All inputs below avoid that case.\n\n\n@pytest.mark.parametrize(\n    \"text, cols\",\n    [\n        (\"\", 1),\n        (\"\", 10),\n        (\"a\", 1),\n        (\"abc\", 5),\n        (\"abcde\", 5),\n        (\"hello world\", 11),\n        (\"hello world\", 100),\n        (\" ab\", 3),\n        (\"ab \", 3),\n        (\"   \", 3),\n    ],\n)\ndef test_text_that_fits_is_returned_as_single_line(text, cols):\n    assert wrap(text, cols) == [text]\n\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        (\"ab\", 1, [\"a\", \"b\"]),\n        (\"abc\", 1, [\"a\", \"b\", \"c\"]),\n        (\"abcdef\", 5, [\"abcde\", \"f\"]),\n        (\"abcdefghij\", 5, [\"abcde\", \"fghij\"]),\n        (\"abcdefghijk\", 5, [\"abcde\", \"fghij\", \"k\"]),\n        (\"abcdefg\", 3, [\"abc\", \"def\", \"g\"]),\n    ],\n)\ndef test_long_word_is_split_at_column_width(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        (\"ab cd\", 3, [\"ab\", \" cd\"]),\n        (\"ab cd\", 4, [\"ab\", \" cd\"]),\n        (\"the quick brown fox\", 10, [\"the quick\", \" brown fox\"]),\n        (\"aa bb cc dd\", 5, [\"aa bb\", \" cc\", \" dd\"]),\n        (\"aa bb cc\", 6, [\"aa bb\", \" cc\"]),\n    ],\n)\ndef test_breaks_on_spaces(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\ndef test_space_exactly_at_column_index_gives_full_width_line():\n    assert wrap(\"abc de\", 3) == [\"abc\", \" de\"]\n\n\ndef test_space_one_past_column_index_is_not_used():\n    assert wrap(\"abcd ef\", 3) == [\"abc\", \"d\", \" ef\"]\n\n\ndef test_last_available_space_is_chosen():\n    assert wrap(\"a b c d\", 5) == [\"a b c\", \" d\"]\n\n\ndef test_long_word_followed_by_short_word():\n    assert wrap(\"abcdefgh ij\", 3) == [\"abc\", \"def\", \"gh\", \" ij\"]\n\n\ndef test_space_preferred_over_splitting_following_word():\n    assert wrap(\"ab cdef\", 5) == [\"ab\", \" cdef\"]\n\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        (\"ab  cd\", 4, [\"ab \", \" cd\"]),\n        (\"ab   \", 3, [\"ab \", \"  \"]),\n        (\" a bcd\", 4, [\" a\", \" bcd\"]),\n        (\"     \", 2, [\"  \", \"  \", \" \"]),\n        (\"   \", 1, [\" \", \" \", \" \"]),\n        (\"  ab\", 2, [\" \", \" a\", \"b\"]) if False else (\"ab    \", 2, [\"ab\", \"  \", \"  \"]),\n    ],\n)\ndef test_original_spaces_are_preserved(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\n@pytest.mark.parametrize(\n    \"text, cols, expected\",\n    [\n        (\"ab\\tcd\", 3, [\"ab\\t\", \"cd\"]),\n        (\"abc\\ndef\", 5, [\"abc\\nd\", \"ef\"]),\n        (\"ab-cd\", 4, [\"ab-c\", \"d\"]),\n    ],\n)\ndef test_only_space_character_is_a_break_point(text, cols, expected):\n    assert wrap(text, cols) == expected\n\n\ndef test_unicode_characters_count_as_one_column():\n    assert wrap(\"\u00e9\u00e9\u00e9 \u00f1\u00f1\", 3) == [\"\u00e9\u00e9\u00e9\", \" \u00f1\u00f1\"]\n\n\ndef test_large_unbroken_text():\n    assert wrap(\"a\" * 1000, 10) == [\"a\" * 10] * 100\n\n\n@pytest.mark.parametrize(\n    \"text, cols\",\n    [\n        (\"\", 4),\n        (\"abcdefghijklmnop\", 3),\n        (\"the quick brown fox jumps over the lazy dog\", 10),\n        (\"the quick brown fox jumps over the lazy dog\", 43),\n        (\"the quick brown fox jumps over the lazy dog\", 42),\n        (\"one  two  three  four\", 8),\n        (\"        \", 3),\n    ],\n)\ndef test_lines_respect_width_and_rejoin_to_original(text, cols):\n    result = wrap(text, cols)\n    assert isinstance(result, list)\n    assert all(isinstance(line, str) for line in result)\n    assert all(len(line) <= cols for line in result)\n    assert \"\".join(result) == text\n\n\ndef test_words_are_not_broken_when_they_fit():\n    text = \"the quick brown fox jumps over the lazy dog\"\n    result = wrap(text, 10)\n    words = [word for line in result for word in line.split()]\n    assert words == text.split()\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1314,
+    "output_tokens": 3602,
+    "cost_usd": 0.041272,
+    "duration_seconds": 25.687999999994645,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_text_that_fits_is_returned_as_single_line",
+      "test_long_word_is_split_at_column_width",
+      "test_breaks_on_spaces",
+      "test_space_exactly_at_column_index_gives_full_width_line",
+      "test_space_one_past_column_index_is_not_used",
+      "test_last_available_space_is_chosen",
+      "test_long_word_followed_by_short_word",
+      "test_space_preferred_over_splitting_following_word",
+      "test_original_spaces_are_preserved",
+      "test_only_space_character_is_a_break_point",
+      "test_unicode_characters_count_as_one_column",
+      "test_large_unbroken_text",
+      "test_lines_respect_width_and_rejoin_to_original",
+      "test_words_are_not_broken_when_they_fit"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[a-1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[abc-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[abcde-5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[hello world-11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[hello world-100]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[ ab-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[ab -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[   -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[ab-1-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abc-1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdef-5-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefghij-5-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefghijk-5-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefg-3-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[ab cd-3-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[ab cd-4-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[the quick brown fox-10-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[aa bb cc dd-5-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[aa bb cc-6-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_exactly_at_column_index_gives_full_width_line",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_one_past_column_index_is_not_used",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_last_available_space_is_chosen",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_followed_by_short_word",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_space_preferred_over_splitting_following_word",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab  cd-4-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab   -3-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ a bcd-4-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[     -2-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[   -1-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab    -2-expected5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[ab\\tcd-3-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[abc\\ndef-5-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[ab-cd-4-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_unicode_characters_count_as_one_column",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_unbroken_text",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[abcdefghijklmnop-3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[one  two  three  four-8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[        -3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_words_are_not_broken_when_they_fit",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.735000000000582,
+    "sandbox_error": null,
+    "log_tail": ".............................................                            [100%]\n45 passed in 0.12s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['']\nE     \nE     Right contains one more item: ''\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[a-1]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['a']\nE     \nE     Right contains one more item: 'a'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[abc-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['abc']\nE     \nE     Right contains one more item: 'abc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[abcde-5]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['abcde']\nE     \nE     Right contains one more item: 'abcde'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[hello world-11]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['hello world']\nE     \nE     Right contains one more item: 'hello world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[hello world-100]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['hello world']\nE     \nE     Right contains one more item: 'hello world'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[ ab-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == [' ab']\nE     \nE     Right contains one more item: ' ab'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[ab -3]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['ab ']\nE     \nE     Right contains one more item: 'ab '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_text_that_fits_is_returned_as_single_line[   -3]",
+        "outcome": "failed",
+        "message": "test_generated.py:26: in test_text_that_fits_is_returned_as_single_line\n    assert wrap(text, cols) == [text]\nE   AssertionError: assert [] == ['   ']\nE     \nE     Right contains one more item: '   '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[ab-1-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a'] == ['a', 'b']\nE     \nE     Right contains one more item: 'b'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abc-1-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['a', 'b'] == ['a', 'b', 'c']\nE     \nE     Right contains one more item: 'c'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdef-5-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'f']\nE     \nE     Right contains one more item: 'f'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefghij-5-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde'] == ['abcde', 'fghij']\nE     \nE     Right contains one more item: 'fghij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefghijk-5-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abcde', 'fghij'] == ['abcde', 'fghij', 'k']\nE     \nE     Right contains one more item: 'k'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_is_split_at_column_width[abcdefg-3-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:41: in test_long_word_is_split_at_column_width\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc', 'def'] == ['abc', 'def', 'g']\nE     \nE     Right contains one more item: 'g'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[ab cd-3-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:55: in test_breaks_on_spaces\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab'] == ['ab', ' cd']\nE     \nE     Right contains one more item: ' cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[ab cd-4-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:55: in test_breaks_on_spaces\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab'] == ['ab', ' cd']\nE     \nE     Right contains one more item: ' cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[the quick brown fox-10-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:55: in test_breaks_on_spaces\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['the quick'] == ['the quick', ' brown fox']\nE     \nE     Right contains one more item: ' brown fox'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[aa bb cc dd-5-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:55: in test_breaks_on_spaces\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['aa bb', ' cc'] == ['aa bb', ' cc', ' dd']\nE     \nE     Right contains one more item: ' dd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_breaks_on_spaces[aa bb cc-6-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:55: in test_breaks_on_spaces\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['aa bb'] == ['aa bb', ' cc']\nE     \nE     Right contains one more item: ' cc'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_exactly_at_column_index_gives_full_width_line",
+        "outcome": "failed",
+        "message": "test_generated.py:59: in test_space_exactly_at_column_index_gives_full_width_line\n    assert wrap(\"abc de\", 3) == [\"abc\", \" de\"]\nE   AssertionError: assert ['abc'] == ['abc', ' de']\nE     \nE     Right contains one more item: ' de'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_one_past_column_index_is_not_used",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_space_one_past_column_index_is_not_used\n    assert wrap(\"abcd ef\", 3) == [\"abc\", \"d\", \" ef\"]\nE   AssertionError: assert ['abc', 'd'] == ['abc', 'd', ' ef']\nE     \nE     Right contains one more item: ' ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_last_available_space_is_chosen",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_last_available_space_is_chosen\n    assert wrap(\"a b c d\", 5) == [\"a b c\", \" d\"]\nE   AssertionError: assert ['a b c'] == ['a b c', ' d']\nE     \nE     Right contains one more item: ' d'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_word_followed_by_short_word",
+        "outcome": "failed",
+        "message": "test_generated.py:71: in test_long_word_followed_by_short_word\n    assert wrap(\"abcdefgh ij\", 3) == [\"abc\", \"def\", \"gh\", \" ij\"]\nE   AssertionError: assert ['abc', 'def', 'gh'] == ['abc', 'def', 'gh', ' ij']\nE     \nE     Right contains one more item: ' ij'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_space_preferred_over_splitting_following_word",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_space_preferred_over_splitting_following_word\n    assert wrap(\"ab cdef\", 5) == [\"ab\", \" cdef\"]\nE   AssertionError: assert ['ab'] == ['ab', ' cdef']\nE     \nE     Right contains one more item: ' cdef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab  cd-4-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab '] == ['ab ', ' cd']\nE     \nE     Right contains one more item: ' cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab   -3-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab '] == ['ab ', '  ']\nE     \nE     Right contains one more item: '  '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ a bcd-4-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [' a'] == [' a', ' bcd']\nE     \nE     Right contains one more item: ' bcd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[     -2-expected3]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['  ', '  '] == ['  ', '  ', ' ']\nE     \nE     Right contains one more item: ' '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[   -1-expected4]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert [' ', ' '] == [' ', ' ', ' ']\nE     \nE     Right contains one more item: ' '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_original_spaces_are_preserved[ab    -2-expected5]",
+        "outcome": "failed",
+        "message": "test_generated.py:90: in test_original_spaces_are_preserved\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab', '  '] == ['ab', '  ', '  ']\nE     \nE     Right contains one more item: '  '\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[ab\\tcd-3-expected0]",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_only_space_character_is_a_break_point\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab\\t'] == ['ab\\t', 'cd']\nE     \nE     Right contains one more item: 'cd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[abc\\ndef-5-expected1]",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_only_space_character_is_a_break_point\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['abc\\nd'] == ['abc\\nd', 'ef']\nE     \nE     Right contains one more item: 'ef'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_only_space_character_is_a_break_point[ab-cd-4-expected2]",
+        "outcome": "failed",
+        "message": "test_generated.py:102: in test_only_space_character_is_a_break_point\n    assert wrap(text, cols) == expected\nE   AssertionError: assert ['ab-c'] == ['ab-c', 'd']\nE     \nE     Right contains one more item: 'd'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_unicode_characters_count_as_one_column",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_unicode_characters_count_as_one_column\n    assert wrap(\"\u00e9\u00e9\u00e9 \u00f1\u00f1\", 3) == [\"\u00e9\u00e9\u00e9\", \" \u00f1\u00f1\"]\nE   AssertionError: assert ['\u00e9\u00e9\u00e9'] == ['\u00e9\u00e9\u00e9', ' \u00f1\u00f1']\nE     \nE     Right contains one more item: ' \u00f1\u00f1'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_large_unbroken_text",
+        "outcome": "failed",
+        "message": "test_generated.py:110: in test_large_unbroken_text\n    assert wrap(\"a\" * 1000, 10) == [\"a\" * 10] * 100\nE   AssertionError: assert ['aaaaaaaaaa'...aaaaaaa', ...] == ['aaaaaaaaaa'...aaaaaaa', ...]\nE     \nE     Right contains one more item: 'aaaaaaaaaa'\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[-4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[abcdefghijklmnop-3]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert 'abcdefghijklmno' == 'abcdefghijklmnop'\nE     \nE     - abcdefghijklmnop\nE     ?                -\nE     + abcdefghijklmno"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-10]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert 'the quick br...umps over the' == 'the quick br... the lazy dog'\nE     \nE     - the quick brown fox jumps over the lazy dog\nE     ?                                   ---------\nE     + the quick brown fox jumps over the"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-43]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert '' == 'the quick br... the lazy dog'\nE     \nE     - the quick brown fox jumps over the lazy dog"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-42]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert 'the quick br...over the lazy' == 'the quick br... the lazy dog'\nE     \nE     - the quick brown fox jumps over the lazy dog\nE     ?                                        ----\nE     + the quick brown fox jumps over the lazy"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[one  two  three  four-8]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert 'one  two  three ' == 'one  two  three  four'\nE     \nE     - one  two  three  four\nE     ?                 -----\nE     + one  two  three"
+      },
+      {
+        "nodeid": "test_generated.py::test_lines_respect_width_and_rejoin_to_original[        -3]",
+        "outcome": "failed",
+        "message": "test_generated.py:130: in test_lines_respect_width_and_rejoin_to_original\n    assert \"\".join(result) == text\nE   AssertionError: assert '      ' == '        '\nE     \nE     Strings contain only whitespace, escaping them using repr()\nE     - '        '\nE     ?        --\nE     + '      '"
+      },
+      {
+        "nodeid": "test_generated.py::test_words_are_not_broken_when_they_fit",
+        "outcome": "failed",
+        "message": "test_generated.py:137: in test_words_are_not_broken_when_they_fit\n    assert words == text.split()\nE   AssertionError: assert ['the', 'quic..., 'over', ...] == ['the', 'quic..., 'over', ...]\nE     \nE     Right contains 2 more items, first extra item: 'lazy'\nE     Use -v to get more diff"
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.9060000000026776,
+    "sandbox_error": null,
+    "log_tail": "  -3]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[ab-1-expected0]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[abc-1-expected1]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[abcdef-5-expected2]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[abcdefghij-5-expected3]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[abcdefghijk-5-expected4]\nFAILED test_generated.py::test_long_word_is_split_at_column_width[abcdefg-3-expected5]\nFAILED test_generated.py::test_breaks_on_spaces[ab cd-3-expected0] - Assertio...\nFAILED test_generated.py::test_breaks_on_spaces[ab cd-4-expected1] - Assertio...\nFAILED test_generated.py::test_breaks_on_spaces[the quick brown fox-10-expected2]\nFAILED test_generated.py::test_breaks_on_spaces[aa bb cc dd-5-expected3] - As...\nFAILED test_generated.py::test_breaks_on_spaces[aa bb cc-6-expected4] - Asser...\nFAILED test_generated.py::test_space_exactly_at_column_index_gives_full_width_line\nFAILED test_generated.py::test_space_one_past_column_index_is_not_used - Asse...\nFAILED test_generated.py::test_last_available_space_is_chosen - AssertionErro...\nFAILED test_generated.py::test_long_word_followed_by_short_word - AssertionEr...\nFAILED test_generated.py::test_space_preferred_over_splitting_following_word\nFAILED test_generated.py::test_original_spaces_are_preserved[ab  cd-4-expected0]\nFAILED test_generated.py::test_original_spaces_are_preserved[ab   -3-expected1]\nFAILED test_generated.py::test_original_spaces_are_preserved[ a bcd-4-expected2]\nFAILED test_generated.py::test_original_spaces_are_preserved[     -2-expected3]\nFAILED test_generated.py::test_original_spaces_are_preserved[   -1-expected4]\nFAILED test_generated.py::test_original_spaces_are_preserved[ab    -2-expected5]\nFAILED test_generated.py::test_only_space_character_is_a_break_point[ab\\tcd-3-expected0]\nFAILED test_generated.py::test_only_space_character_is_a_break_point[abc\\ndef-5-expected1]\nFAILED test_generated.py::test_only_space_character_is_a_break_point[ab-cd-4-expected2]\nFAILED test_generated.py::test_unicode_characters_count_as_one_column - Asser...\nFAILED test_generated.py::test_large_unbroken_text - AssertionError: assert [...\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[abcdefghijklmnop-3]\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-10]\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-43]\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[the quick brown fox jumps over the lazy dog-42]\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[one  two  three  four-8]\nFAILED test_generated.py::test_lines_respect_width_and_rejoin_to_original[        -3]\nFAILED test_generated.py::test_words_are_not_broken_when_they_fit - Assertion...\n44 failed, 1 passed in 1.07s\n"
+  }
+}

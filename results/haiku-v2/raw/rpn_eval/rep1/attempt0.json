@@ -1,0 +1,1149 @@
+{
+  "prompt": "Write a pytest test file for the Python module `rpn_eval`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from rpn_eval import rpn_eval`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nReverse Polish Notation\n\nFour-function calculator with input given in Reverse Polish Notation (RPN).\n\nInput:\n    A list of values and operators encoded as floats and strings\n\nPrecondition:\n    all(\n        isinstance(token, float) or token in ('+', '-', '*', '/') for token in tokens\n    )\n\nExample:\n    >>> rpn_eval([3.0, 5.0, '+', 2.0, '/'])\n    4.0\n\n## Source of `rpn_eval.py` (line numbers for reference)\n   1 | \n   2 | def rpn_eval(tokens):\n   3 |     def op(symbol, a, b):\n   4 |         return {\n   5 |             '+': lambda a, b: a + b,\n   6 |             '-': lambda a, b: a - b,\n   7 |             '*': lambda a, b: a * b,\n   8 |             '/': lambda a, b: a / b\n   9 |         }[symbol](a, b)\n  10 | \n  11 |     stack = []\n  12 | \n  13 |     for token in tokens:\n  14 |         if isinstance(token, float):\n  15 |             stack.append(token)\n  16 |         else:\n  17 |             a = stack.pop()\n  18 |             b = stack.pop()\n  19 |             stack.append(\n  20 |                 op(token, b, a)\n  21 |             )\n  22 | \n  23 |     return stack.pop()\n  24 |\n\n## Static analysis\n- def rpn_eval(tokens) (lines 2-23): 1 branch point(s); 1 loop(s)",
+  "response": {
+    "text": "```python\nimport math\nimport random\n\nimport pytest\n\nfrom rpn_eval import rpn_eval\n\n\n# ---------------------------------------------------------------------------\n# Normal cases: each operator, with operand order checked explicitly\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"tokens, expected\",\n    [\n        ([3.0, 5.0, '+', 2.0, '/'], 4.0),   # spec example\n        ([1.0, 2.0, '+'], 3.0),\n        ([0.5, 0.25, '+'], 0.75),\n        ([5.0, 3.0, '-'], 2.0),\n        ([3.0, 5.0, '-'], -2.0),\n        ([1.0, 2.0, '-'], -1.0),\n        ([0.0, 3.0, '-'], -3.0),\n        ([3.0, 4.0, '*'], 12.0),\n        ([10.0, 4.0, '/'], 2.5),\n        ([4.0, 10.0, '/'], 0.4),\n        ([2.0, 0.5, '/'], 4.0),\n    ],\n)\ndef test_single_operator(tokens, expected):\n    result = rpn_eval(tokens)\n    assert isinstance(result, float)\n    assert result == expected\n\n\n# ---------------------------------------------------------------------------\n# Multi-operator expressions and precedence encoded by stack order\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"tokens, expected\",\n    [\n        ([1.0, 2.0, 3.0, '+', '*'], 5.0),        # 1 * (2 + 3)\n        ([2.0, 3.0, 4.0, '*', '+'], 14.0),       # 2 + (3 * 4)\n        ([10.0, 2.0, 8.0, '*', '-'], -6.0),      # 10 - (2 * 8)\n        ([1.0, 2.0, '+', 3.0, '*'], 9.0),        # (1 + 2) * 3\n        ([8.0, 2.0, '/', 2.0, '/'], 2.0),        # (8 / 2) / 2\n        ([100.0, 10.0, 2.0, '/', '/'], 20.0),    # 100 / (10 / 2)\n        ([100.0, 10.0, '/', 2.0, '/'], 5.0),     # (100 / 10) / 2\n        ([7.0, 2.0, '-', 3.0, '-'], 2.0),        # (7 - 2) - 3\n        ([7.0, 2.0, 3.0, '-', '-'], 6.0),        # 7 - (2 - 3)\n    ],\n)\ndef test_compound_expressions(tokens, expected):\n    assert rpn_eval(tokens) == expected\n\n\ndef test_long_addition_chain():\n    tokens = [float(i) for i in range(1, 101)] + ['+'] * 99\n    assert rpn_eval(tokens) == 5050.0\n\n\ndef test_long_multiplication_chain_of_ones_and_twos():\n    tokens = [2.0] * 10 + ['*'] * 9\n    assert rpn_eval(tokens) == 1024.0\n\n\n# ---------------------------------------------------------------------------\n# Edge cases: single values, signs, zero\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"value\", [0.0, 1.0, -1.0, 7.0, 0.5, -0.25, 1e-300, 1e300])\ndef test_single_literal_returned_unchanged(value):\n    assert rpn_eval([value]) == value\n\n\ndef test_negative_operands_multiplication():\n    assert rpn_eval([-3.0, 2.0, '*']) == -6.0\n\n\ndef test_negative_operands_subtraction():\n    assert rpn_eval([-3.0, -2.0, '-']) == -1.0\n\n\ndef test_zero_times_value():\n    assert rpn_eval([0.0, 5.0, '*']) == 0.0\n\n\ndef test_zero_divided_by_value():\n    assert rpn_eval([0.0, 5.0, '/']) == 0.0\n\n\ndef test_subtract_to_zero_then_use_as_divisor_is_not_reached():\n    # (2 - 2) = 0 used as numerator, not divisor: 0 / 4 == 0\n    assert rpn_eval([2.0, 2.0, '-', 4.0, '/']) == 0.0\n\n\n# ---------------------------------------------------------------------------\n# Boundary values: large magnitudes, infinities, NaN\n# ---------------------------------------------------------------------------\n\ndef test_overflow_to_positive_infinity():\n    assert rpn_eval([1e308, 10.0, '*']) == math.inf\n\n\ndef test_overflow_to_negative_infinity():\n    assert rpn_eval([-1e308, 10.0, '*']) == -math.inf\n\n\ndef test_infinite_input_propagates():\n    assert rpn_eval([math.inf, 1.0, '+']) == math.inf\n\n\ndef test_inf_minus_inf_is_nan():\n    assert math.isnan(rpn_eval([math.inf, math.inf, '-']))\n\n\ndef test_nan_input_propagates():\n    assert math.isnan(rpn_eval([math.nan, 1.0, '+']))\n\n\ndef test_large_values_subtraction_order():\n    assert rpn_eval([1e20, 1.0, '-']) == 1e20 - 1.0\n\n\n# ---------------------------------------------------------------------------\n# Error conditions\n# ---------------------------------------------------------------------------\n\ndef test_empty_token_list_raises():\n    with pytest.raises(IndexError):\n        rpn_eval([])\n\n\n@pytest.mark.parametrize(\"tokens\", [['+'], ['-'], ['*'], ['/']])\ndef test_operator_with_empty_stack_raises(tokens):\n    with pytest.raises(IndexError):\n        rpn_eval(tokens)\n\n\n@pytest.mark.parametrize(\n    \"tokens\",\n    [\n        [1.0, '+'],\n        [1.0, '-'],\n        [1.0, '*'],\n        [1.0, '/'],\n    ],\n)\ndef test_operator_with_one_operand_raises(tokens):\n    with pytest.raises(IndexError):\n        rpn_eval(tokens)\n\n\ndef test_too_many_operators_raises():\n    with pytest.raises(IndexError):\n        rpn_eval([1.0, 2.0, '+', '+'])\n\n\n@pytest.mark.parametrize(\n    \"tokens\",\n    [\n        [1.0, 0.0, '/'],\n        [0.0, 0.0, '/'],\n        [-1.0, 0.0, '/'],\n        [1.0, 2.0, 2.0, '-', '/'],   # divisor computes to zero\n    ],\n)\ndef test_division_by_zero_raises(tokens):\n    with pytest.raises(ZeroDivisionError):\n        rpn_eval(tokens)\n\n\n# ---------------------------------------------------------------------------\n# Behavioural properties\n# ---------------------------------------------------------------------------\n\ndef test_input_list_not_mutated():\n    tokens = [3.0, 5.0, '+', 2.0, '/']\n    snapshot = list(tokens)\n    rpn_eval(tokens)\n    assert tokens == snapshot\n\n\ndef test_repeated_calls_are_independent():\n    tokens = [6.0, 3.0, '/']\n    first = rpn_eval(tokens)\n    second = rpn_eval(tokens)\n    assert first == second == 2.0\n\n\ndef test_error_does_not_leak_into_next_call():\n    with pytest.raises(IndexError):\n        rpn_eval(['+'])\n    assert rpn_eval([1.0, 2.0, '+']) == 3.0\n\n\n# ---------------------------------------------------------------------------\n# Deterministic randomized cross-check (fixed seeds)\n# ---------------------------------------------------------------------------\n\ndef _generate(rng, depth):\n    \"\"\"Return (value, postfix_tokens) for a random expression tree.\n\n    Uses only +, -, * on small integers so every intermediate value is\n    computed by the same float operations in the same order as the RPN\n    evaluator will use, making exact comparison valid.\n    \"\"\"\n    if depth == 0 or rng.random() < 0.3:\n        v = float(rng.randint(-9, 9))\n        return v, [v]\n    op = rng.choice(['+', '-', '*'])\n    lv, lt = _generate(rng, depth - 1)\n    rv, rt = _generate(rng, depth - 1)\n    if op == '+':\n        val = lv + rv\n    elif op == '-':\n        val = lv - rv\n    else:\n        val = lv * rv\n    return val, lt + rt + [op]\n\n\n@pytest.mark.parametrize(\"seed\", range(50))\ndef test_random_expressions_match_reference(seed):\n    rng = random.Random(seed)\n    expected, tokens = _generate(rng, depth=4)\n    assert rpn_eval(tokens) == expected\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 1427,
+    "output_tokens": 6754,
+    "cost_usd": 0.00346954,
+    "duration_seconds": 28.563000000009197,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_single_operator",
+      "test_compound_expressions",
+      "test_long_addition_chain",
+      "test_long_multiplication_chain_of_ones_and_twos",
+      "test_single_literal_returned_unchanged",
+      "test_negative_operands_multiplication",
+      "test_negative_operands_subtraction",
+      "test_zero_times_value",
+      "test_zero_divided_by_value",
+      "test_subtract_to_zero_then_use_as_divisor_is_not_reached",
+      "test_overflow_to_positive_infinity",
+      "test_overflow_to_negative_infinity",
+      "test_infinite_input_propagates",
+      "test_inf_minus_inf_is_nan",
+      "test_nan_input_propagates",
+      "test_large_values_subtraction_order",
+      "test_empty_token_list_raises",
+      "test_operator_with_empty_stack_raises",
+      "test_operator_with_one_operand_raises",
+      "test_too_many_operators_raises",
+      "test_division_by_zero_raises",
+      "test_input_list_not_mutated",
+      "test_repeated_calls_are_independent",
+      "test_error_does_not_leak_into_next_call",
+      "test_random_expressions_match_reference"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens0-4.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens1-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens2-0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens3-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens4--2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens5--1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens6--3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens7-12.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens8-2.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens9-0.4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens10-4.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens0-5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens1-14.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens2--6.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens3-9.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens4-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens5-20.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens6-5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens7-2.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens8-6.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 8.0 == 6.0\nE    +  where 8.0 = rpn_eval([7.0, 2.0, 3.0, '-', '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_addition_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_multiplication_chain_of_ones_and_twos",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[0.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[7.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[-0.25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1e-300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1e+300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands_multiplication",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands_subtraction",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_times_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_divided_by_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_subtract_to_zero_then_use_as_divisor_is_not_reached",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_positive_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_negative_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinite_input_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inf_minus_inf_is_nan",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nan_input_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_values_subtraction_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_token_list_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_too_many_operators_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_error_does_not_leak_into_next_call",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[49]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.360000000000582,
+    "sandbox_error": null,
+    "log_tail": "...................F.................................................... [ 66%]\n....................................                                     [100%]\n=================================== FAILURES ===================================\n____________________ test_compound_expressions[tokens8-6.0] ____________________\ntest_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 8.0 == 6.0\nE    +  where 8.0 = rpn_eval([7.0, 2.0, 3.0, '-', '-'])\n=========================== short test summary info ============================\nFAILED test_generated.py::test_compound_expressions[tokens8-6.0] - AssertionE...\n1 failed, 107 passed in 0.23s\n"
+  },
+  "coverage": {
+    "num_statements": 12,
+    "covered_lines": 12,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens0-4.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 0.25 == 4.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens1-3.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens2-0.75]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens3-2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert -2.0 == 2.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens4--2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 2.0 == -2.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens5--1.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 1.0 == -1.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens6--3.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 3.0 == -3.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens7-12.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens8-2.5]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 0.4 == 2.5"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens9-0.4]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 2.5 == 0.4"
+      },
+      {
+        "nodeid": "test_generated.py::test_single_operator[tokens10-4.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:32: in test_single_operator\n    assert result == expected\nE   assert 0.25 == 4.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens0-5.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens1-14.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens2--6.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 6.0 == -6.0\nE    +  where 6.0 = rpn_eval([10.0, 2.0, 8.0, '*', '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens3-9.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens4-2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 8.0 == 2.0\nE    +  where 8.0 = rpn_eval([8.0, 2.0, '/', 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens5-20.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 0.002 == 20.0\nE    +  where 0.002 = rpn_eval([100.0, 10.0, 2.0, '/', '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens6-5.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 20.0 == 5.0\nE    +  where 20.0 = rpn_eval([100.0, 10.0, '/', 2.0, '/'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_compound_expressions[tokens7-2.0]",
+        "outcome": "failed",
+        "message": "test_generated.py:54: in test_compound_expressions\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 8.0 == 2.0\nE    +  where 8.0 = rpn_eval([7.0, 2.0, '-', 3.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_addition_chain",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_multiplication_chain_of_ones_and_twos",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[0.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[-1.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[7.0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[0.5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[-0.25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1e-300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_single_literal_returned_unchanged[1e+300]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands_multiplication",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_negative_operands_subtraction",
+        "outcome": "failed",
+        "message": "test_generated.py:81: in test_negative_operands_subtraction\n    assert rpn_eval([-3.0, -2.0, '-']) == -1.0\nE   AssertionError: assert 1.0 == -1.0\nE    +  where 1.0 = rpn_eval([-3.0, -2.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_times_value",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_zero_divided_by_value",
+        "outcome": "failed",
+        "message": "test_generated.py:89: in test_zero_divided_by_value\n    assert rpn_eval([0.0, 5.0, '/']) == 0.0\nrpn_eval.py:20: in rpn_eval\n    op(token, a, b)\nrpn_eval.py:4: in op\n    return {\nrpn_eval.py:8: in <lambda>\n    '/': lambda a, b: a / b\nE   ZeroDivisionError: float division by zero"
+      },
+      {
+        "nodeid": "test_generated.py::test_subtract_to_zero_then_use_as_divisor_is_not_reached",
+        "outcome": "failed",
+        "message": "test_generated.py:94: in test_subtract_to_zero_then_use_as_divisor_is_not_reached\n    assert rpn_eval([2.0, 2.0, '-', 4.0, '/']) == 0.0\nrpn_eval.py:20: in rpn_eval\n    op(token, a, b)\nrpn_eval.py:4: in op\n    return {\nrpn_eval.py:8: in <lambda>\n    '/': lambda a, b: a / b\nE   ZeroDivisionError: float division by zero"
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_positive_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_overflow_to_negative_infinity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_infinite_input_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_inf_minus_inf_is_nan",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nan_input_propagates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_large_values_subtraction_order",
+        "outcome": "failed",
+        "message": "test_generated.py:122: in test_large_values_subtraction_order\n    assert rpn_eval([1e20, 1.0, '-']) == 1e20 - 1.0\nE   AssertionError: assert -1e+20 == (1e+20 - 1.0)\nE    +  where -1e+20 = rpn_eval([1e+20, 1.0, '-'])"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_token_list_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_empty_stack_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_operator_with_one_operand_raises[tokens3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_too_many_operators_raises",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens0]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens2]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_division_by_zero_raises[tokens3]",
+        "outcome": "failed",
+        "message": "test_generated.py:169: in test_division_by_zero_raises\n    with pytest.raises(ZeroDivisionError):\nE   Failed: DID NOT RAISE <class 'ZeroDivisionError'>"
+      },
+      {
+        "nodeid": "test_generated.py::test_input_list_not_mutated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_repeated_calls_are_independent",
+        "outcome": "failed",
+        "message": "test_generated.py:188: in test_repeated_calls_are_independent\n    assert first == second == 2.0\nE   assert 0.5 == 2.0"
+      },
+      {
+        "nodeid": "test_generated.py::test_error_does_not_leak_into_next_call",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[0]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -6.0 == 6.0\nE    +  where -6.0 = rpn_eval([7.0, 7.0, -5.0, '+', -6.0, '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -1662.0 == 1666.0\nE    +  where -1662.0 = rpn_eval([2.0, -3.0, -4.0, 4.0, '*', '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -22680.0 == 22680.0\nE    +  where -22680.0 = rpn_eval([-9.0, 5.0, '*', -8.0, -4.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[6]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -123.0 == 113.0\nE    +  where -123.0 = rpn_eval([-5.0, 2.0, 1.0, '*', 6.0, -3.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[9]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -24.0 == -42.0\nE    +  where -24.0 = rpn_eval([-4.0, 1.0, 8.0, '+', -8.0, 3.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[10]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 76.0 == -66.0\nE    +  where 76.0 = rpn_eval([6.0, 7.0, 6.0, '+', 2.0, -8.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[11]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -2960.0 == 2672.0\nE    +  where -2960.0 = rpn_eval([7.0, -4.0, -6.0, '*', '*', -8.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[12]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 60.0 == 150.0\nE    +  where 60.0 = rpn_eval([-9.0, 5.0, -2.0, 8.0, '*', '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[15]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -4.0 == -2.0\nE    +  where -4.0 = rpn_eval([-2.0, -5.0, '+', 1.0, -1.0, 2.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[16]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 2.0 == -2.0\nE    +  where 2.0 = rpn_eval([-2.0, -2.0, 0.0, '*', 0.0, -2.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[17]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -6726.0 == 6714.0\nE    +  where -6726.0 = rpn_eval([8.0, 3.0, 4.0, '+', 7.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[23]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 18.0 == -18.0\nE    +  where 18.0 = rpn_eval([0.0, -3.0, -1.0, '*', 5.0, -9.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[25]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -25.0 == 101.0\nE    +  where -25.0 = rpn_eval([0.0, 9.0, -6.0, 9.0, '*', '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[26]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 72.0 == -72.0\nE    +  where 72.0 = rpn_eval([6.0, 7.0, '+', 4.0, '-', -2.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[29]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -1442.0 == 1428.0\nE    +  where -1442.0 = rpn_eval([7.0, -6.0, 5.0, '+', -7.0, 6.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[30]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -160.0 == -92.0\nE    +  where -160.0 = rpn_eval([3.0, 3.0, '+', 5.0, -9.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[34]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -12.0 == -16.0\nE    +  where -12.0 = rpn_eval([-2.0, 1.0, -6.0, '-', -6.0, -1.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[35]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -44.0 == 56.0\nE    +  where -44.0 = rpn_eval([-1.0, 2.0, 9.0, '-', 2.0, -9.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[36]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 39.0 == -65.0\nE    +  where 39.0 = rpn_eval([-2.0, -1.0, '+', 2.0, 8.0, '-', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[37]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -1498.0 == 1498.0\nE    +  where -1498.0 = rpn_eval([2.0, 5.0, '*', 5.0, 0.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[38]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -446.0 == 450.0\nE    +  where -446.0 = rpn_eval([5.0, 2.0, 1.0, '*', 1.0, '*', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[41]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -72.0 == 90.0\nE    +  where -72.0 = rpn_eval([-1.0, 9.0, -9.0, '*', '*', 5.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[46]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert 47.0 == -47.0\nE    +  where 47.0 = rpn_eval([9.0, -9.0, -7.0, '+', -8.0, -9.0, ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[47]",
+        "outcome": "failed",
+        "message": "test_generated.py:227: in test_random_expressions_match_reference\n    assert rpn_eval(tokens) == expected\nE   AssertionError: assert -1259.0 == -1263.0\nE    +  where -1259.0 = rpn_eval([-8.0, 4.0, '*', -9.0, -1.0, '+', ...])"
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_random_expressions_match_reference[49]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.452999999994063,
+    "sandbox_error": null,
+    "log_tail": "ressions[tokens2--6.0] - Assertion...\nFAILED test_generated.py::test_compound_expressions[tokens4-2.0] - AssertionE...\nFAILED test_generated.py::test_compound_expressions[tokens5-20.0] - Assertion...\nFAILED test_generated.py::test_compound_expressions[tokens6-5.0] - AssertionE...\nFAILED test_generated.py::test_compound_expressions[tokens7-2.0] - AssertionE...\nFAILED test_generated.py::test_negative_operands_subtraction - AssertionError...\nFAILED test_generated.py::test_zero_divided_by_value - ZeroDivisionError: flo...\nFAILED test_generated.py::test_subtract_to_zero_then_use_as_divisor_is_not_reached\nFAILED test_generated.py::test_large_values_subtraction_order - AssertionErro...\nFAILED test_generated.py::test_division_by_zero_raises[tokens0] - Failed: DID...\nFAILED test_generated.py::test_division_by_zero_raises[tokens2] - Failed: DID...\nFAILED test_generated.py::test_division_by_zero_raises[tokens3] - Failed: DID...\nFAILED test_generated.py::test_repeated_calls_are_independent - assert 0.5 ==...\nFAILED test_generated.py::test_random_expressions_match_reference[0] - Assert...\nFAILED test_generated.py::test_random_expressions_match_reference[2] - Assert...\nFAILED test_generated.py::test_random_expressions_match_reference[5] - Assert...\nFAILED test_generated.py::test_random_expressions_match_reference[6] - Assert...\nFAILED test_generated.py::test_random_expressions_match_reference[9] - Assert...\nFAILED test_generated.py::test_random_expressions_match_reference[10] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[11] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[12] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[15] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[16] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[17] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[23] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[25] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[26] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[29] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[30] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[34] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[35] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[36] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[37] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[38] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[41] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[46] - Asser...\nFAILED test_generated.py::test_random_expressions_match_reference[47] - Asser...\n45 failed, 62 passed, 1 deselected in 0.68s\n"
+  }
+}

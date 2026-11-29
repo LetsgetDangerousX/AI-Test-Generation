@@ -1,0 +1,913 @@
+{
+  "prompt": "Write a pytest test file for the Python module `next_permutation`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from next_permutation import next_permutation`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n\n## Specification\nNext Permutation\nnext-perm\n\n\nInput:\n    perm: A list of unique ints\n\nPrecondition:\n    perm is not sorted in reverse order\n\nOutput:\n    The lexicographically next permutation of the elements of perm\n\nExample:\n    >>> next_permutation([3, 2, 4, 1])\n    [3, 4, 1, 2]\n\n## Source of `next_permutation.py` (line numbers for reference)\n   1 | \n   2 | def next_permutation(perm):\n   3 |     for i in range(len(perm) - 2, -1, -1):\n   4 |         if perm[i] < perm[i + 1]:\n   5 |             for j in range(len(perm) - 1, i, -1):\n   6 |                 if perm[i] < perm[j]:\n   7 |                     next_perm = list(perm)\n   8 |                     next_perm[i], next_perm[j] = perm[j], perm[i]\n   9 |                     next_perm[i + 1:] = reversed(next_perm[i + 1:])\n  10 |                     return next_perm\n  11 |\n\n## Static analysis\n- def next_permutation(perm) (lines 2-10): 2 branch point(s); 2 loop(s)\n\n## Your previous test file\n```python\nimport itertools\n\nimport pytest\n\nfrom next_permutation import next_permutation\n\n\n# ---------------------------------------------------------------------------\n# Helpers\n# ---------------------------------------------------------------------------\n\ndef _is_reverse_sorted(seq):\n    return all(seq[k] > seq[k + 1] for k in range(len(seq) - 1))\n\n\ndef _walk_from(start):\n    \"\"\"Repeatedly apply next_permutation from `start` until it yields None.\n\n    A hard iteration bound prevents a faulty implementation that never\n    terminates from hanging the test run.\n    \"\"\"\n    n = len(start)\n    bound = 1\n    for k in range(2, n + 1):\n        bound *= k\n    bound += 5\n\n    sequence = [list(start)]\n    current = list(start)\n    for _ in range(bound):\n        nxt = next_permutation(current)\n        if nxt is None:\n            return sequence\n        sequence.append(nxt)\n        current = nxt\n    raise AssertionError(\"next_permutation did not terminate in expected steps\")\n\n\ndef _reference_next(perm):\n    \"\"\"Independent reference implementation used for cross-checking.\n\n    Returns None when perm is in reverse-sorted order (no successor).\n    \"\"\"\n    perm = list(perm)\n    n = len(perm)\n    pivot = None\n    for i in range(n - 2, -1, -1):\n        if perm[i] < perm[i + 1]:\n            pivot = i\n            break\n    if pivot is None:\n        return None\n    successor = min(\n        (k for k in range(pivot + 1, n) if perm[k] > perm[pivot]),\n        key=lambda k: perm[k],\n    )\n    perm[pivot], perm[successor] = perm[successor], perm[pivot]\n    perm[pivot + 1:] = sorted(perm[pivot + 1:])\n    return perm\n\n\n# ---------------------------------------------------------------------------\n# Spec example\n# ---------------------------------------------------------------------------\n\ndef test_spec_example():\n    assert next_permutation([3, 2, 4, 1]) == [3, 4, 1, 2]\n\n\n# ---------------------------------------------------------------------------\n# Normal and edge cases with exact expected values\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Length 2 boundary\n        ([1, 2], [2, 1]),\n        # Length 3, every non-final step\n        ([1, 2, 3], [1, 3, 2]),\n        ([1, 3, 2], [2, 1, 3]),\n        ([2, 1, 3], [2, 3, 1]),\n        ([2, 3, 1], [3, 1, 2]),\n        ([3, 1, 2], [3, 2, 1]),\n        # Length 4\n        ([1, 2, 3, 4], [1, 2, 4, 3]),\n        ([1, 2, 4, 3], [1, 3, 2, 4]),\n        ([1, 4, 3, 2], [2, 1, 3, 4]),\n        ([3, 2, 4, 1], [3, 4, 1, 2]),\n        # Length 5\n        ([1, 2, 3, 4, 5], [1, 2, 3, 5, 4]),\n        ([1, 3, 2, 5, 4], [1, 3, 4, 2, 5]),\n        ([1, 5, 4, 3, 2], [2, 1, 3, 4, 5]),\n        # Only the last element of the array needs to change\n        ([4, 1, 2, 3, 9], [4, 1, 2, 9, 3]),\n        # Pivot is the very first element\n        ([0, 9, 8, 7], [7, 0, 8, 9]),\n        # Pivot is the last element that can rise (suffix is fully descending)\n        ([2, 5, 4, 3, 1], [3, 1, 2, 4, 5]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_known_next_permutations(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Negative integers\n        ([-3, -1, -2], [-2, -3, -1]),\n        ([-1, 0, 1], [-1, 1, 0]),\n        # Non-contiguous, large magnitude values\n        ([10, 20, 30], [10, 30, 20]),\n        ([100, 300, 200], [200, 100, 300]),\n        ([1000000, 2000000], [2000000, 1000000]),\n        # Mixed signs and zero: pivot 0 (index 0)? No -- pivot is -5 at index 1,\n        # swapped with 5, then the one-element suffix stays as-is.\n        ([0, -5, 5], [0, 5, -5]),\n        ([-5, 0, 5], [-5, 5, 0]),\n        ([0, 5, -5], [-5, 0, 5]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_non_contiguous_and_negative_values(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n# ---------------------------------------------------------------------------\n# Pivot and swap selection: the suffix element chosen must be the rightmost\n# element strictly greater than the pivot, and the suffix must be sorted\n# ascending afterward.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Rightmost element greater than pivot 1 is 2 (index 2), not 3 (index 1)\n        ([1, 3, 2], [2, 1, 3]),\n        # Rightmost greater than pivot 2 is 3 at index 3\n        ([2, 1, 4, 3], [2, 3, 1, 4]),\n        # Suffix after swap must be ascending, not merely reversed\n        ([1, 4, 2, 3], [2, 1, 3, 4]),\n        ([1, 5, 2, 4, 3], [2, 1, 3, 4, 5]),\n        # Pivot at the start with several suffix elements above it\n        ([1, 9, 7, 5, 3], [3, 1, 5, 7, 9]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_pivot_and_swap_selection(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 4, 2, 3],\n        [0, 9, 8, 7, 1],\n        [-2, 5, -7, 3],\n    ],\n)\ndef test_matches_reference_implementation(perm):\n    assert next_permutation(perm) == _reference_next(perm)\n\n\n# ---------------------------------------------------------------------------\n# Input handling\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n        [-3, -1, -2],\n    ],\n)\ndef test_does_not_mutate_input(perm):\n    original = list(perm)\n    next_permutation(perm)\n    assert perm == original\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5, 6],\n        [10, 20, 30, 40],\n        [-3, -1, -2],\n    ],\n)\ndef test_result_is_permutation_of_input(perm):\n    result = next_permutation(perm)\n    assert sorted(result) == sorted(perm)\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n    ],\n)\ndef test_result_length_is_preserved(perm):\n    assert len(next_permutation(perm)) == len(perm)\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n        [-3, -1, -2],\n    ],\n)\ndef test_result_is_strictly_greater_lexicographically(perm):\n    assert next_permutation(perm) > perm\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n    ],\n)\ndef test_result_is_a_new_list_object(perm):\n    result = next_permutation(perm)\n    assert result is not perm\n    assert isinstance(result, list)\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        next_permutation(None)\n\n\ndef test_tuple_input_is_not_list_so_result_is_not_tuple_equal():\n    # The function copies via list(), so a tuple input yields a list result.\n    result = next_permutation((1, 2, 3))\n    assert result == [1, 3, 2]\n    assert isinstance(result, list)\n\n\n# ---------------------------------------------------------------------------\n# Full-sequence checks: walking from the smallest permutation must enumerate\n# every permutation exactly once, in lexicographic order.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5])\ndef test_walk_from_sorted_matches_itertools_permutations(n):\n    values = [10 * (k + 1) for k in range(n)]\n    expected = [list(p) for p in itertools.permutations(values)]\n    assert _walk_from(values) == expected\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5])\ndef test_walk_produces_factorial_count_of_distinct_permutations(n):\n    values = list(range(n))\n    sequence = _walk_from(values)\n    factorial = 1\n    for k in range(2, n + 1):\n        factorial *= k\n    assert len(sequence) == factorial\n    assert len({tuple(p) for p in sequence}) == factorial\n\n\n@pytest.mark.parametrize(\"n\", [3, 4, 5])\ndef test_each_step_strictly_increases_and_ends_descending(n):\n    values = list(range(1, n + 1))\n    sequence = _walk_from(values)\n    for before, after in zip(sequence, sequence[1:]):\n        assert after > before\n    assert sequence[-1] == sorted(values, reverse=True)\n\n\ndef test_no_permutation_is_skipped_for_n3():\n    sequence = _walk_from([1, 2, 3])\n    assert sequence == [\n        [1, 2, 3],\n        [1, 3, 2],\n        [2, 1, 3],\n        [2, 3, 1],\n        [3, 1, 2],\n        [3, 2, 1],\n    ]\n\n\ndef test_walk_from_arbitrary_middle_start_is_consistent():\n    # Starting partway through the sequence should still yield the exact tail.\n    start = [2, 3, 1]\n    sequence = _walk_from(start)\n    assert sequence == [\n        [2, 3, 1],\n        [3, 1, 2],\n        [3, 2, 1],\n    ]\n\n\ndef test_walk_from_n4_agrees_with_reference_at_every_step():\n    values = [1, 2, 3, 4]\n    current = list(values)\n    for _ in range(23):\n        expected = _reference_next(current)\n        actual = next_permutation(current)\n        assert actual == expected\n        current = actual\n    assert current == [4, 3, 2, 1]\n\n\ndef test_reverse_sorted_input_has_no_successor():\n    # Documented by the walk helper: the final permutation yields None.\n    assert next_permutation([3, 2, 1]) is None\n    assert next_permutation([4, 3, 2, 1]) is None\n```\n\n## Execution feedback\nThe previous file was run against the implementation above, which is assumed to be correct. A test that fails or errors on it has a wrong expectation or misuses the API: fix it or remove it. Keep the tests that pass. Then add tests that exercise the uncovered lines and branches listed below.\n\nResults: 73 of 76 tests passed.\n\n- test_generated.py::test_non_contiguous_and_negative_values[[0, 5, -5]-[-5, 0, 5]]: FAILED\ntest_generated.py:126: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert [5, -5, 0] == [-5, 0, 5]\nE     \nE     At index 0 diff: 5 != -5\nE     Use -v to get more diff\n\n- test_generated.py::test_pivot_and_swap_selection[[1, 4, 2, 3]-[2, 1, 3, 4]]: FAILED\ntest_generated.py:151: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert [1, 4, 3, 2] == [2, 1, 3, 4]\nE     \nE     At index 0 diff: 1 != 2\nE     Use -v to get more diff\n\n- test_generated.py::test_pivot_and_swap_selection[[1, 5, 2, 4, 3]-[2, 1, 3, 4, 5]]: FAILED\ntest_generated.py:151: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert [1, 5, 3, 2, 4] == [2, 1, 3, 4, 5]\nE     \nE     At index 0 diff: 1 != 2\nE     Use -v to get more diff\n\nCoverage of the passing tests: 100% of lines, 88% of branches.\n\nBranches never taken by a passing test: line 5 -> line 3\n\nReturn the complete revised test file.",
+  "response": {
+    "text": "```python\nimport itertools\n\nimport pytest\n\nfrom next_permutation import next_permutation\n\n\n# ---------------------------------------------------------------------------\n# Helpers\n# ---------------------------------------------------------------------------\n\ndef _is_reverse_sorted(seq):\n    return all(seq[k] > seq[k + 1] for k in range(len(seq) - 1))\n\n\ndef _walk_from(start):\n    \"\"\"Repeatedly apply next_permutation from `start` until it yields None.\n\n    A hard iteration bound prevents a faulty implementation that never\n    terminates from hanging the test run.\n    \"\"\"\n    n = len(start)\n    bound = 1\n    for k in range(2, n + 1):\n        bound *= k\n    bound += 5\n\n    sequence = [list(start)]\n    current = list(start)\n    for _ in range(bound):\n        nxt = next_permutation(current)\n        if nxt is None:\n            return sequence\n        sequence.append(nxt)\n        current = nxt\n    raise AssertionError(\"next_permutation did not terminate in expected steps\")\n\n\ndef _reference_next(perm):\n    \"\"\"Independent reference implementation used for cross-checking.\n\n    Returns None when perm is in reverse-sorted order (no successor).\n    \"\"\"\n    perm = list(perm)\n    n = len(perm)\n    pivot = None\n    for i in range(n - 2, -1, -1):\n        if perm[i] < perm[i + 1]:\n            pivot = i\n            break\n    if pivot is None:\n        return None\n    successor = min(\n        (k for k in range(pivot + 1, n) if perm[k] > perm[pivot]),\n        key=lambda k: perm[k],\n    )\n    perm[pivot], perm[successor] = perm[successor], perm[pivot]\n    perm[pivot + 1:] = sorted(perm[pivot + 1:])\n    return perm\n\n\n# ---------------------------------------------------------------------------\n# Spec example\n# ---------------------------------------------------------------------------\n\ndef test_spec_example():\n    assert next_permutation([3, 2, 4, 1]) == [3, 4, 1, 2]\n\n\n# ---------------------------------------------------------------------------\n# Normal and edge cases with exact expected values\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Length 2 boundary\n        ([1, 2], [2, 1]),\n        # Length 3, every non-final step\n        ([1, 2, 3], [1, 3, 2]),\n        ([1, 3, 2], [2, 1, 3]),\n        ([2, 1, 3], [2, 3, 1]),\n        ([2, 3, 1], [3, 1, 2]),\n        ([3, 1, 2], [3, 2, 1]),\n        # Length 4\n        ([1, 2, 3, 4], [1, 2, 4, 3]),\n        ([1, 2, 4, 3], [1, 3, 2, 4]),\n        ([1, 3, 2, 4], [1, 3, 4, 2]),\n        ([1, 4, 3, 2], [2, 1, 3, 4]),\n        ([2, 4, 3, 1], [3, 1, 2, 4]),\n        ([3, 2, 4, 1], [3, 4, 1, 2]),\n        # Length 5\n        ([1, 2, 3, 4, 5], [1, 2, 3, 5, 4]),\n        ([1, 3, 2, 5, 4], [1, 3, 4, 2, 5]),\n        ([1, 5, 4, 3, 2], [2, 1, 3, 4, 5]),\n        # Only the last element of the array needs to change\n        ([4, 1, 2, 3, 9], [4, 1, 2, 9, 3]),\n        # Pivot is the very first element\n        ([0, 9, 8, 7], [7, 0, 8, 9]),\n        # Pivot is the last element that can rise (suffix is fully descending)\n        ([2, 5, 4, 3, 1], [3, 1, 2, 4, 5]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_known_next_permutations(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Negative integers\n        ([-3, -1, -2], [-2, -3, -1]),\n        ([-1, 0, 1], [-1, 1, 0]),\n        # Non-contiguous, large magnitude values\n        ([10, 20, 30], [10, 30, 20]),\n        ([100, 300, 200], [200, 100, 300]),\n        ([1000000, 2000000], [2000000, 1000000]),\n        # Pivot -5 at index 1 swaps with 5; one-element suffix stays as-is.\n        ([0, -5, 5], [0, 5, -5]),\n        ([-5, 0, 5], [-5, 5, 0]),\n        # Pivot 0 at index 0 swaps with 5 (index 1); suffix [0, -5] sorts to [-5, 0].\n        ([0, 5, -5], [5, -5, 0]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_non_contiguous_and_negative_values(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n# ---------------------------------------------------------------------------\n# Pivot and swap selection: the suffix element chosen must be the rightmost\n# element strictly greater than the pivot, and the suffix must be sorted\n# ascending afterward.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm, expected\",\n    [\n        # Rightmost element greater than pivot 1 is 2 (index 2), not 3 (index 1)\n        ([1, 3, 2], [2, 1, 3]),\n        # Rightmost greater than pivot 2 is 3 at index 3\n        ([2, 1, 4, 3], [2, 3, 1, 4]),\n        # Pivot 2 at index 2 swaps with 3 at index 3; suffix is length 1.\n        ([1, 4, 2, 3], [1, 4, 3, 2]),\n        # Pivot 2 at index 2 swaps with 3 at index 4; suffix [4, 2] sorts to [2, 4].\n        ([1, 5, 2, 4, 3], [1, 5, 3, 2, 4]),\n        # Pivot at the start with several suffix elements above it\n        ([1, 9, 7, 5, 3], [3, 1, 5, 7, 9]),\n        # Pivot 0 at index 0: successor is the smallest value above 0 (value 1 at index 2?\n        # No: the rightmost value > 0 is 1 at index 3 after considering all candidates\n        # by position, and the suffix is then sorted ascending).\n        ([0, 4, 2, 1], [1, 0, 2, 4]),\n    ],\n    ids=lambda v: str(v),\n)\ndef test_pivot_and_swap_selection(perm, expected):\n    assert next_permutation(perm) == expected\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 4, 2, 3],\n        [0, 9, 8, 7, 1],\n        [-2, 5, -7, 3],\n    ],\n)\ndef test_matches_reference_implementation(perm):\n    assert next_permutation(perm) == _reference_next(perm)\n\n\n# ---------------------------------------------------------------------------\n# Input handling\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n        [-3, -1, -2],\n    ],\n)\ndef test_does_not_mutate_input(perm):\n    original = list(perm)\n    next_permutation(perm)\n    assert perm == original\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5, 6],\n        [10, 20, 30, 40],\n        [-3, -1, -2],\n    ],\n)\ndef test_result_is_permutation_of_input(perm):\n    result = next_permutation(perm)\n    assert sorted(result) == sorted(perm)\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n    ],\n)\ndef test_result_length_is_preserved(perm):\n    assert len(next_permutation(perm)) == len(perm)\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n        [-3, -1, -2],\n    ],\n)\ndef test_result_is_strictly_greater_lexicographically(perm):\n    assert next_permutation(perm) > perm\n\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [1, 2],\n        [1, 2, 3],\n        [3, 2, 4, 1],\n        [1, 2, 3, 4, 5],\n    ],\n)\ndef test_result_is_a_new_list_object(perm):\n    result = next_permutation(perm)\n    assert result is not perm\n    assert isinstance(result, list)\n\n\ndef test_none_input_raises_type_error():\n    with pytest.raises(TypeError):\n        next_permutation(None)\n\n\ndef test_tuple_input_is_not_list_so_result_is_not_tuple_equal():\n    # The function copies via list(), so a tuple input yields a list result.\n    result = next_permutation((1, 2, 3))\n    assert result == [1, 3, 2]\n    assert isinstance(result, list)\n\n\n# ---------------------------------------------------------------------------\n# Full-sequence checks: walking from the smallest permutation must enumerate\n# every permutation exactly once, in lexicographic order.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5])\ndef test_walk_from_sorted_matches_itertools_permutations(n):\n    values = [10 * (k + 1) for k in range(n)]\n    expected = [list(p) for p in itertools.permutations(values)]\n    assert _walk_from(values) == expected\n\n\n@pytest.mark.parametrize(\"n\", [2, 3, 4, 5])\ndef test_walk_produces_factorial_count_of_distinct_permutations(n):\n    values = list(range(n))\n    sequence = _walk_from(values)\n    factorial = 1\n    for k in range(2, n + 1):\n        factorial *= k\n    assert len(sequence) == factorial\n    assert len({tuple(p) for p in sequence}) == factorial\n\n\n@pytest.mark.parametrize(\"n\", [3, 4, 5])\ndef test_each_step_strictly_increases_and_ends_descending(n):\n    values = list(range(1, n + 1))\n    sequence = _walk_from(values)\n    for before, after in zip(sequence, sequence[1:]):\n        assert after > before\n    assert sequence[-1] == sorted(values, reverse=True)\n\n\ndef test_no_permutation_is_skipped_for_n3():\n    sequence = _walk_from([1, 2, 3])\n    assert sequence == [\n        [1, 2, 3],\n        [1, 3, 2],\n        [2, 1, 3],\n        [2, 3, 1],\n        [3, 1, 2],\n        [3, 2, 1],\n    ]\n\n\ndef test_walk_from_arbitrary_middle_start_is_consistent():\n    # Starting partway through the sequence should still yield the exact tail.\n    start = [2, 3, 1]\n    sequence = _walk_from(start)\n    assert sequence == [\n        [2, 3, 1],\n        [3, 1, 2],\n        [3, 2, 1],\n    ]\n\n\ndef test_walk_from_n4_agrees_with_reference_at_every_step():\n    values = [1, 2, 3, 4]\n    current = list(values)\n    for _ in range(23):\n        expected = _reference_next(current)\n        actual = next_permutation(current)\n        assert actual == expected\n        current = actual\n    assert current == [4, 3, 2, 1]\n\n\n# ---------------------------------------------------------------------------\n# Reverse-sorted (no successor) inputs, including vacuous cases.\n# ---------------------------------------------------------------------------\n\n@pytest.mark.parametrize(\n    \"perm\",\n    [\n        [3, 2, 1],\n        [4, 3, 2, 1],\n        [9, 5, 0, -4],\n        [2, 1],\n        [],\n        [7],\n    ],\n)\ndef test_reverse_sorted_input_has_no_successor(perm):\n    assert _is_reverse_sorted(perm) or len(perm) < 2\n    assert next_permutation(perm) is None\n\n\n# Branch note: the inner loop's fall-through path (line 5 -> line 3) cannot be\n# reached with a consistent total order. The inner loop always contains\n# j == i + 1, and perm[i] < perm[i + 1] was already established on line 4, so\n# the comparison on line 6 always succeeds for some j and the function returns.\n# Reaching that edge would require a comparator that is inconsistent between\n# two identical comparisons, which is not a meaningful input for this function,\n# so no test targets it.\n```",
+    "model": "claude-haiku-5-5",
+    "input_tokens": 5988,
+    "output_tokens": 6549,
+    "cost_usd": 0.0044719,
+    "duration_seconds": 26.702999999994063,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_spec_example",
+      "test_known_next_permutations",
+      "test_non_contiguous_and_negative_values",
+      "test_pivot_and_swap_selection",
+      "test_matches_reference_implementation",
+      "test_does_not_mutate_input",
+      "test_result_is_permutation_of_input",
+      "test_result_length_is_preserved",
+      "test_result_is_strictly_greater_lexicographically",
+      "test_result_is_a_new_list_object",
+      "test_none_input_raises_type_error",
+      "test_tuple_input_is_not_list_so_result_is_not_tuple_equal",
+      "test_walk_from_sorted_matches_itertools_permutations",
+      "test_walk_produces_factorial_count_of_distinct_permutations",
+      "test_each_step_strictly_increases_and_ends_descending",
+      "test_no_permutation_is_skipped_for_n3",
+      "test_walk_from_arbitrary_middle_start_is_consistent",
+      "test_walk_from_n4_agrees_with_reference_at_every_step",
+      "test_reverse_sorted_input_has_no_successor"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2]-[2, 1]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3]-[1, 3, 2]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2]-[2, 1, 3]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 1, 3]-[2, 3, 1]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 3, 1]-[3, 1, 2]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[3, 1, 2]-[3, 2, 1]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3, 4]-[1, 2, 4, 3]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 4, 3]-[1, 3, 2, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2, 4]-[1, 3, 4, 2]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 4, 3, 2]-[2, 1, 3, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 4, 3, 1]-[3, 1, 2, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[3, 2, 4, 1]-[3, 4, 1, 2]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3, 4, 5]-[1, 2, 3, 5, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2, 5, 4]-[1, 3, 4, 2, 5]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 5, 4, 3, 2]-[2, 1, 3, 4, 5]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[4, 1, 2, 3, 9]-[4, 1, 2, 9, 3]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[0, 9, 8, 7]-[7, 0, 8, 9]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 5, 4, 3, 1]-[3, 1, 2, 4, 5]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-3, -1, -2]-[-2, -3, -1]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-1, 0, 1]-[-1, 1, 0]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[10, 20, 30]-[10, 30, 20]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[100, 300, 200]-[200, 100, 300]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[1000000, 2000000]-[2000000, 1000000]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[0, -5, 5]-[0, 5, -5]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-5, 0, 5]-[-5, 5, 0]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[0, 5, -5]-[5, -5, 0]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 3, 2]-[2, 1, 3]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[2, 1, 4, 3]-[2, 3, 1, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 4, 2, 3]-[1, 4, 3, 2]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 5, 2, 4, 3]-[1, 5, 3, 2, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 9, 7, 5, 3]-[3, 1, 5, 7, 9]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[0, 4, 2, 1]-[1, 0, 2, 4]]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_not_list_so_result_is_not_tuple_equal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_no_permutation_is_skipped_for_n3",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_arbitrary_middle_start_is_consistent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_n4_agrees_with_reference_at_every_step",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.4530000000086147,
+    "sandbox_error": null,
+    "log_tail": "........................................................................ [ 85%]\n............                                                             [100%]\n84 passed in 0.13s\n"
+  },
+  "coverage": {
+    "num_statements": 10,
+    "covered_lines": 10,
+    "num_branches": 8,
+    "covered_branches": 7,
+    "missing_lines": [],
+    "missing_branches": [
+      [
+        5,
+        3
+      ]
+    ]
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_spec_example",
+        "outcome": "failed",
+        "message": "test_generated.py:67: in test_spec_example\n    assert next_permutation([3, 2, 4, 1]) == [3, 4, 1, 2]\nE   assert [3, 1, 2, 4] == [3, 4, 1, 2]\nE     \nE     At index 1 diff: 1 != 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2]-[2, 1]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [2, 1]\nE    +  where None = next_permutation([1, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3]-[1, 3, 2]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 3, 2]\nE    +  where None = next_permutation([1, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2]-[2, 1, 3]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [2, 1, 3]\nE    +  where None = next_permutation([1, 3, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 1, 3]-[2, 3, 1]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [2, 3, 1]\nE    +  where None = next_permutation([2, 1, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 3, 1]-[3, 1, 2]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert [1, 2, 3] == [3, 1, 2]\nE     \nE     At index 0 diff: 1 != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[3, 1, 2]-[3, 2, 1]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [3, 2, 1]\nE    +  where None = next_permutation([3, 1, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3, 4]-[1, 2, 4, 3]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 2, 4, 3]\nE    +  where None = next_permutation([1, 2, 3, 4])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 4, 3]-[1, 3, 2, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 3, 2, 4]\nE    +  where None = next_permutation([1, 2, 4, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2, 4]-[1, 3, 4, 2]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 3, 4, 2]\nE    +  where None = next_permutation([1, 3, 2, 4])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 4, 3, 2]-[2, 1, 3, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [2, 1, 3, 4]\nE    +  where None = next_permutation([1, 4, 3, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 4, 3, 1]-[3, 1, 2, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert [1, 2, 3, 4] == [3, 1, 2, 4]\nE     \nE     At index 0 diff: 1 != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[3, 2, 4, 1]-[3, 4, 1, 2]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert [3, 1, 2, 4] == [3, 4, 1, 2]\nE     \nE     At index 1 diff: 1 != 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 2, 3, 4, 5]-[1, 2, 3, 5, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 2, 3, 5, 4]\nE    +  where None = next_permutation([1, 2, 3, 4, 5])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 3, 2, 5, 4]-[1, 3, 4, 2, 5]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [1, 3, 4, 2, 5]\nE    +  where None = next_permutation([1, 3, 2, 5, 4])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[1, 5, 4, 3, 2]-[2, 1, 3, 4, 5]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [2, 1, 3, 4, 5]\nE    +  where None = next_permutation([1, 5, 4, 3, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[4, 1, 2, 3, 9]-[4, 1, 2, 9, 3]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [4, 1, 2, 9, 3]\nE    +  where None = next_permutation([4, 1, 2, 3, 9])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[0, 9, 8, 7]-[7, 0, 8, 9]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert None == [7, 0, 8, 9]\nE    +  where None = next_permutation([0, 9, 8, 7])"
+      },
+      {
+        "nodeid": "test_generated.py::test_known_next_permutations[[2, 5, 4, 3, 1]-[3, 1, 2, 4, 5]]",
+        "outcome": "failed",
+        "message": "test_generated.py:106: in test_known_next_permutations\n    assert next_permutation(perm) == expected\nE   assert [1, 2, 3, 4, 5] == [3, 1, 2, 4, 5]\nE     \nE     At index 0 diff: 1 != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-3, -1, -2]-[-2, -3, -1]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [-2, -3, -1]\nE    +  where None = next_permutation([-3, -1, -2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-1, 0, 1]-[-1, 1, 0]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [-1, 1, 0]\nE    +  where None = next_permutation([-1, 0, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[10, 20, 30]-[10, 30, 20]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [10, 30, 20]\nE    +  where None = next_permutation([10, 20, 30])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[100, 300, 200]-[200, 100, 300]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [200, 100, 300]\nE    +  where None = next_permutation([100, 300, 200])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[1000000, 2000000]-[2000000, 1000000]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [2000000, 1000000]\nE    +  where None = next_permutation([1000000, 2000000])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[0, -5, 5]-[0, 5, -5]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [0, 5, -5]\nE    +  where None = next_permutation([0, -5, 5])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[-5, 0, 5]-[-5, 5, 0]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert None == [-5, 5, 0]\nE    +  where None = next_permutation([-5, 0, 5])"
+      },
+      {
+        "nodeid": "test_generated.py::test_non_contiguous_and_negative_values[[0, 5, -5]-[5, -5, 0]]",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_non_contiguous_and_negative_values\n    assert next_permutation(perm) == expected\nE   assert [-5, 0, 5] == [5, -5, 0]\nE     \nE     At index 0 diff: -5 != 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 3, 2]-[2, 1, 3]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [2, 1, 3]\nE    +  where None = next_permutation([1, 3, 2])"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[2, 1, 4, 3]-[2, 3, 1, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [2, 3, 1, 4]\nE    +  where None = next_permutation([2, 1, 4, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 4, 2, 3]-[1, 4, 3, 2]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [1, 4, 3, 2]\nE    +  where None = next_permutation([1, 4, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 5, 2, 4, 3]-[1, 5, 3, 2, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [1, 5, 3, 2, 4]\nE    +  where None = next_permutation([1, 5, 2, 4, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[1, 9, 7, 5, 3]-[3, 1, 5, 7, 9]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [3, 1, 5, 7, 9]\nE    +  where None = next_permutation([1, 9, 7, 5, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_pivot_and_swap_selection[[0, 4, 2, 1]-[1, 0, 2, 4]]",
+        "outcome": "failed",
+        "message": "test_generated.py:158: in test_pivot_and_swap_selection\n    assert next_permutation(perm) == expected\nE   assert None == [1, 0, 2, 4]\nE    +  where None = next_permutation([0, 4, 2, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_matches_reference_implementation\n    assert next_permutation(perm) == _reference_next(perm)\nE   assert None == [1, 3, 2]\nE    +  where None = next_permutation([1, 2, 3])\nE    +  and   [1, 3, 2] = _reference_next([1, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_matches_reference_implementation\n    assert next_permutation(perm) == _reference_next(perm)\nE   assert [3, 1, 2, 4] == [3, 4, 1, 2]\nE     \nE     At index 1 diff: 1 != 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm2]",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_matches_reference_implementation\n    assert next_permutation(perm) == _reference_next(perm)\nE   assert None == [1, 4, 3, 2]\nE    +  where None = next_permutation([1, 4, 2, 3])\nE    +  and   [1, 4, 3, 2] = _reference_next([1, 4, 2, 3])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_matches_reference_implementation\n    assert next_permutation(perm) == _reference_next(perm)\nE   assert None == [1, 0, 7, 8, 9]\nE    +  where None = next_permutation([0, 9, 8, 7, 1])\nE    +  and   [1, 0, 7, 8, 9] = _reference_next([0, 9, 8, 7, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_matches_reference_implementation[perm4]",
+        "outcome": "failed",
+        "message": "test_generated.py:172: in test_matches_reference_implementation\n    assert next_permutation(perm) == _reference_next(perm)\nE   assert [-7, 3, -2, 5] == [-2, 5, 3, -7]\nE     \nE     At index 0 diff: -7 != -2\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_does_not_mutate_input[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_result_is_permutation_of_input\n    assert sorted(result) == sorted(perm)\nE   TypeError: 'NoneType' object is not iterable"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_result_is_permutation_of_input\n    assert sorted(result) == sorted(perm)\nE   TypeError: 'NoneType' object is not iterable"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_result_is_permutation_of_input\n    assert sorted(result) == sorted(perm)\nE   TypeError: 'NoneType' object is not iterable"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm4]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_result_is_permutation_of_input\n    assert sorted(result) == sorted(perm)\nE   TypeError: 'NoneType' object is not iterable"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_permutation_of_input[perm5]",
+        "outcome": "failed",
+        "message": "test_generated.py:208: in test_result_is_permutation_of_input\n    assert sorted(result) == sorted(perm)\nE   TypeError: 'NoneType' object is not iterable"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:221: in test_result_length_is_preserved\n    assert len(next_permutation(perm)) == len(perm)\nE   TypeError: object of type 'NoneType' has no len()"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:221: in test_result_length_is_preserved\n    assert len(next_permutation(perm)) == len(perm)\nE   TypeError: object of type 'NoneType' has no len()"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_length_is_preserved[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:221: in test_result_length_is_preserved\n    assert len(next_permutation(perm)) == len(perm)\nE   TypeError: object of type 'NoneType' has no len()"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_result_is_strictly_greater_lexicographically\n    assert next_permutation(perm) > perm\nE   TypeError: '>' not supported between instances of 'NoneType' and 'list'"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_result_is_strictly_greater_lexicographically\n    assert next_permutation(perm) > perm\nE   TypeError: '>' not supported between instances of 'NoneType' and 'list'"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm2]",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_result_is_strictly_greater_lexicographically\n    assert next_permutation(perm) > perm\nE   assert [3, 1, 2, 4] > [3, 2, 4, 1]\nE    +  where [3, 1, 2, 4] = next_permutation([3, 2, 4, 1])"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_result_is_strictly_greater_lexicographically\n    assert next_permutation(perm) > perm\nE   TypeError: '>' not supported between instances of 'NoneType' and 'list'"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_strictly_greater_lexicographically[perm4]",
+        "outcome": "failed",
+        "message": "test_generated.py:235: in test_result_is_strictly_greater_lexicographically\n    assert next_permutation(perm) > perm\nE   TypeError: '>' not supported between instances of 'NoneType' and 'list'"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm0]",
+        "outcome": "failed",
+        "message": "test_generated.py:250: in test_result_is_a_new_list_object\n    assert isinstance(result, list)\nE   assert False\nE    +  where False = isinstance(None, list)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm1]",
+        "outcome": "failed",
+        "message": "test_generated.py:250: in test_result_is_a_new_list_object\n    assert isinstance(result, list)\nE   assert False\nE    +  where False = isinstance(None, list)"
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_result_is_a_new_list_object[perm3]",
+        "outcome": "failed",
+        "message": "test_generated.py:250: in test_result_is_a_new_list_object\n    assert isinstance(result, list)\nE   assert False\nE    +  where False = isinstance(None, list)"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_input_raises_type_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_tuple_input_is_not_list_so_result_is_not_tuple_equal",
+        "outcome": "failed",
+        "message": "test_generated.py:261: in test_tuple_input_is_not_list_so_result_is_not_tuple_equal\n    assert result == [1, 3, 2]\nE   assert None == [1, 3, 2]"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_walk_from_sorted_matches_itertools_permutations\n    assert _walk_from(values) == expected\nE   assert [[10, 20]] == [[10, 20], [20, 10]]\nE     \nE     Right contains one more item: [20, 10]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_walk_from_sorted_matches_itertools_permutations\n    assert _walk_from(values) == expected\nE   assert [[10, 20, 30]] == [[10, 20, 30]... [30, 20, 10]]\nE     \nE     Right contains 5 more items, first extra item: [10, 30, 20]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_walk_from_sorted_matches_itertools_permutations\n    assert _walk_from(values) == expected\nE   assert [[10, 20, 30, 40]] == [[10, 20, 30,... 30, 20], ...]\nE     \nE     Right contains 23 more items, first extra item: [10, 20, 40, 30]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_sorted_matches_itertools_permutations[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:274: in test_walk_from_sorted_matches_itertools_permutations\n    assert _walk_from(values) == expected\nE   assert [[10, 20, 30, 40, 50]] == [[10, 20, 30,... 40, 30], ...]\nE     \nE     Right contains 119 more items, first extra item: [10, 20, 30, 50, 40]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[2]",
+        "outcome": "failed",
+        "message": "test_generated.py:284: in test_walk_produces_factorial_count_of_distinct_permutations\n    assert len(sequence) == factorial\nE   assert 1 == 2\nE    +  where 1 = len([[0, 1]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:284: in test_walk_produces_factorial_count_of_distinct_permutations\n    assert len(sequence) == factorial\nE   assert 1 == 6\nE    +  where 1 = len([[0, 1, 2]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:284: in test_walk_produces_factorial_count_of_distinct_permutations\n    assert len(sequence) == factorial\nE   assert 1 == 24\nE    +  where 1 = len([[0, 1, 2, 3]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:284: in test_walk_produces_factorial_count_of_distinct_permutations\n    assert len(sequence) == factorial\nE   assert 1 == 120\nE    +  where 1 = len([[0, 1, 2, 3, 4]])"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[3]",
+        "outcome": "failed",
+        "message": "test_generated.py:294: in test_each_step_strictly_increases_and_ends_descending\n    assert sequence[-1] == sorted(values, reverse=True)\nE   assert [1, 2, 3] == [3, 2, 1]\nE     \nE     At index 0 diff: 1 != 3\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[4]",
+        "outcome": "failed",
+        "message": "test_generated.py:294: in test_each_step_strictly_increases_and_ends_descending\n    assert sequence[-1] == sorted(values, reverse=True)\nE   assert [1, 2, 3, 4] == [4, 3, 2, 1]\nE     \nE     At index 0 diff: 1 != 4\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_each_step_strictly_increases_and_ends_descending[5]",
+        "outcome": "failed",
+        "message": "test_generated.py:294: in test_each_step_strictly_increases_and_ends_descending\n    assert sequence[-1] == sorted(values, reverse=True)\nE   assert [1, 2, 3, 4, 5] == [5, 4, 3, 2, 1]\nE     \nE     At index 0 diff: 1 != 5\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_no_permutation_is_skipped_for_n3",
+        "outcome": "failed",
+        "message": "test_generated.py:299: in test_no_permutation_is_skipped_for_n3\n    assert sequence == [\nE   assert [[1, 2, 3]] == [[1, 2, 3], [...2], [3, 2, 1]]\nE     \nE     Right contains 5 more items, first extra item: [1, 3, 2]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_arbitrary_middle_start_is_consistent",
+        "outcome": "failed",
+        "message": "test_generated.py:313: in test_walk_from_arbitrary_middle_start_is_consistent\n    assert sequence == [\nE   assert [[2, 3, 1], [1, 2, 3]] == [[2, 3, 1], [...2], [3, 2, 1]]\nE     \nE     At index 1 diff: [1, 2, 3] != [3, 1, 2]\nE     Right contains one more item: [3, 2, 1]\nE     Use -v to get more diff"
+      },
+      {
+        "nodeid": "test_generated.py::test_walk_from_n4_agrees_with_reference_at_every_step",
+        "outcome": "failed",
+        "message": "test_generated.py:326: in test_walk_from_n4_agrees_with_reference_at_every_step\n    assert actual == expected\nE   assert None == [1, 2, 4, 3]"
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reverse_sorted_input_has_no_successor[perm5]",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 2.702999999994063,
+    "sandbox_error": null,
+    "log_tail": "]]\nFAILED test_generated.py::test_matches_reference_implementation[perm0] - asse...\nFAILED test_generated.py::test_matches_reference_implementation[perm1] - asse...\nFAILED test_generated.py::test_matches_reference_implementation[perm2] - asse...\nFAILED test_generated.py::test_matches_reference_implementation[perm3] - asse...\nFAILED test_generated.py::test_matches_reference_implementation[perm4] - asse...\nFAILED test_generated.py::test_result_is_permutation_of_input[perm0] - TypeEr...\nFAILED test_generated.py::test_result_is_permutation_of_input[perm1] - TypeEr...\nFAILED test_generated.py::test_result_is_permutation_of_input[perm3] - TypeEr...\nFAILED test_generated.py::test_result_is_permutation_of_input[perm4] - TypeEr...\nFAILED test_generated.py::test_result_is_permutation_of_input[perm5] - TypeEr...\nFAILED test_generated.py::test_result_length_is_preserved[perm0] - TypeError:...\nFAILED test_generated.py::test_result_length_is_preserved[perm1] - TypeError:...\nFAILED test_generated.py::test_result_length_is_preserved[perm3] - TypeError:...\nFAILED test_generated.py::test_result_is_strictly_greater_lexicographically[perm0]\nFAILED test_generated.py::test_result_is_strictly_greater_lexicographically[perm1]\nFAILED test_generated.py::test_result_is_strictly_greater_lexicographically[perm2]\nFAILED test_generated.py::test_result_is_strictly_greater_lexicographically[perm3]\nFAILED test_generated.py::test_result_is_strictly_greater_lexicographically[perm4]\nFAILED test_generated.py::test_result_is_a_new_list_object[perm0] - assert False\nFAILED test_generated.py::test_result_is_a_new_list_object[perm1] - assert False\nFAILED test_generated.py::test_result_is_a_new_list_object[perm3] - assert False\nFAILED test_generated.py::test_tuple_input_is_not_list_so_result_is_not_tuple_equal\nFAILED test_generated.py::test_walk_from_sorted_matches_itertools_permutations[2]\nFAILED test_generated.py::test_walk_from_sorted_matches_itertools_permutations[3]\nFAILED test_generated.py::test_walk_from_sorted_matches_itertools_permutations[4]\nFAILED test_generated.py::test_walk_from_sorted_matches_itertools_permutations[5]\nFAILED test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[2]\nFAILED test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[3]\nFAILED test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[4]\nFAILED test_generated.py::test_walk_produces_factorial_count_of_distinct_permutations[5]\nFAILED test_generated.py::test_each_step_strictly_increases_and_ends_descending[3]\nFAILED test_generated.py::test_each_step_strictly_increases_and_ends_descending[4]\nFAILED test_generated.py::test_each_step_strictly_increases_and_ends_descending[5]\nFAILED test_generated.py::test_no_permutation_is_skipped_for_n3 - assert [[1,...\nFAILED test_generated.py::test_walk_from_arbitrary_middle_start_is_consistent\nFAILED test_generated.py::test_walk_from_n4_agrees_with_reference_at_every_step\n69 failed, 15 passed in 1.02s\n"
+  }
+}

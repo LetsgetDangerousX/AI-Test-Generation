@@ -1,0 +1,505 @@
+{
+  "prompt": "Write a pytest test file for the Python module `breadth_first_search`. The tests must pass on this implementation, and they should be strong enough to catch bugs in a faulty version of it.\n\nRules:\n- Import the code under test with `from breadth_first_search import breadth_first_search`.\n- Use only pytest and the Python standard library.\n- Do not use the network, do not write files outside pytest's tmp_path, and do not use randomness without a fixed seed.\n- Every test must finish in well under 3 second(s).\n- Prefer many small, focused tests; pytest.mark.parametrize is fine.\n- Assert exact expected values. Cover normal cases, edge cases, boundary values, and error conditions.\n- Helper module `node` is available (`from node import ...`); its source is shown below.\n\n## Specification\nBreadth-First Search\n\n\nInput:\n    startnode: A digraph node\n    goalnode: A digraph node\n\nOutput:\n    Whether goalnode is reachable from startnode\n\n## Source of `breadth_first_search.py` (line numbers for reference)\n   1 | \n   2 | from collections import deque as Queue\n   3 | \n   4 | def breadth_first_search(startnode, goalnode):\n   5 |     queue = Queue()\n   6 |     queue.append(startnode)\n   7 | \n   8 |     nodesseen = set()\n   9 |     nodesseen.add(startnode)\n  10 | \n  11 |     while queue:\n  12 |         node = queue.popleft()\n  13 | \n  14 |         if node is goalnode:\n  15 |             return True\n  16 |         else:\n  17 |             queue.extend(node for node in node.successors if node not in nodesseen)\n  18 |             nodesseen.update(node.successors)\n  19 | \n  20 |     return False\n  21 | \n  22 |\n\n## Static analysis\n- def breadth_first_search(startnode, goalnode) (lines 4-20): 2 branch point(s); 2 loop(s)\n\n## Helper module `node.py`\n```python\nclass Node:\n    def __init__(self, value=None, successor=None, successors=[], predecessors=[], incoming_nodes=[], outgoing_nodes=[]):\n        self.value = value\n        self.successor = successor\n        self.successors = successors\n        self.predecessors = predecessors\n        self.incoming_nodes = incoming_nodes\n        self.outgoing_nodes = outgoing_nodes\n\n    def successor(self):\n        return self.successor\n\n    def successors(self):\n        return self.successors\n\n    def predecessors(self):\n        return self.predecessors\n```",
+  "response": {
+    "text": "```python\nimport pytest\n\nfrom breadth_first_search import breadth_first_search\nfrom node import Node\n\nACCESS_LIMIT = 500\n\n\nclass TrackedNode(Node):\n    \"\"\"Node that logs successor reads and aborts runaway traversals.\"\"\"\n\n    def __init__(self, name, log):\n        self._log = log\n        super().__init__(name, successors=[])\n\n    @property\n    def successors(self):\n        self._log.append(self.value)\n        if len(self._log) > ACCESS_LIMIT:\n            raise AssertionError(\"traversal does not terminate\")\n        return self._successors\n\n    @successors.setter\n    def successors(self, value):\n        self._successors = value\n\n\nclass EqualNode(Node):\n    def __eq__(self, other):\n        return isinstance(other, EqualNode) and self.value == other.value\n\n    def __hash__(self):\n        return hash(self.value)\n\n\ndef build(edges):\n    log = []\n    nodes = {name: TrackedNode(name, log) for name in edges}\n    for name, targets in edges.items():\n        nodes[name].successors = [nodes[t] for t in targets]\n    return nodes, log\n\n\ndef expansion_order(log):\n    \"\"\"Collapse consecutive reads of the same node into one expansion.\"\"\"\n    return [name for i, name in enumerate(log) if i == 0 or log[i - 1] != name]\n\n\ndef test_start_is_goal_without_successors():\n    node = Node(\"a\", successors=[])\n    assert breadth_first_search(node, node) is True\n\n\ndef test_start_is_goal_does_not_expand():\n    nodes, log = build({\"s\": [\"a\"], \"a\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"s\"]) is True\n    assert log == []\n\n\ndef test_isolated_nodes_unreachable():\n    start = Node(\"a\", successors=[])\n    goal = Node(\"b\", successors=[])\n    assert breadth_first_search(start, goal) is False\n\n\ndef test_direct_successor_reachable():\n    goal = Node(\"b\", successors=[])\n    start = Node(\"a\", successors=[goal])\n    assert breadth_first_search(start, goal) is True\n\n\ndef test_edges_are_directed():\n    goal = Node(\"b\", successors=[])\n    start = Node(\"a\", successors=[goal])\n    assert breadth_first_search(goal, start) is False\n\n\n@pytest.mark.parametrize(\"goal\", [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"])\ndef test_every_node_in_tree_reachable(goal):\n    nodes, _ = build({\n        \"s\": [\"a\", \"b\", \"c\"],\n        \"a\": [\"d\"],\n        \"b\": [\"e\"],\n        \"c\": [\"f\"],\n        \"d\": [],\n        \"e\": [],\n        \"f\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[goal]) is True\n\n\n@pytest.mark.parametrize(\n    \"start, goal, expected\",\n    [\n        (\"a\", \"d\", True),\n        (\"b\", \"d\", True),\n        (\"d\", \"a\", False),\n        (\"c\", \"b\", False),\n        (\"a\", \"x\", False),\n        (\"x\", \"a\", False),\n        (\"x\", \"x\", True),\n    ],\n)\ndef test_reachability_table(start, goal, expected):\n    nodes, _ = build({\n        \"a\": [\"b\", \"c\"],\n        \"b\": [\"d\"],\n        \"c\": [\"d\"],\n        \"d\": [],\n        \"x\": [],\n    })\n    assert breadth_first_search(nodes[start], nodes[goal]) is expected\n\n\ndef test_goal_reachable_only_through_last_successor():\n    nodes, _ = build({\n        \"s\": [\"a\", \"b\", \"c\"],\n        \"a\": [],\n        \"b\": [],\n        \"c\": [\"g\"],\n        \"g\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is True\n\n\ndef test_self_loop_unreachable_goal_terminates():\n    nodes, log = build({\"s\": [\"s\"], \"g\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\"]\n\n\ndef test_cycle_unreachable_goal_terminates():\n    nodes, log = build({\"s\": [\"a\"], \"a\": [\"b\"], \"b\": [\"s\"], \"g\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\", \"a\", \"b\"]\n\n\ndef test_cycle_not_through_start_terminates():\n    nodes, log = build({\"s\": [\"a\"], \"a\": [\"b\"], \"b\": [\"a\"], \"g\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\", \"a\", \"b\"]\n\n\ndef test_goal_reachable_past_cycle():\n    nodes, _ = build({\"s\": [\"a\"], \"a\": [\"s\", \"a\", \"g\"], \"g\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is True\n\n\ndef test_start_is_not_expanded_again():\n    nodes, log = build({\"s\": [\"a\", \"s\"], \"a\": [], \"g\": []})\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\", \"a\"]\n\n\ndef test_shared_successor_expanded_once():\n    nodes, log = build({\n        \"s\": [\"a\", \"b\"],\n        \"a\": [\"c\"],\n        \"b\": [\"c\"],\n        \"c\": [\"d\"],\n        \"d\": [],\n        \"g\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\", \"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_nodes_expanded_in_breadth_first_order():\n    nodes, log = build({\n        \"s\": [\"a\", \"b\"],\n        \"a\": [\"c\", \"d\"],\n        \"b\": [\"e\"],\n        \"c\": [\"f\"],\n        \"d\": [],\n        \"e\": [],\n        \"f\": [],\n        \"g\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\n    assert expansion_order(log) == [\"s\", \"a\", \"b\", \"c\", \"d\", \"e\", \"f\"]\n\n\ndef test_search_stops_when_goal_dequeued():\n    nodes, log = build({\n        \"s\": [\"a\", \"g\", \"b\"],\n        \"a\": [\"c\"],\n        \"g\": [\"d\"],\n        \"b\": [],\n        \"c\": [],\n        \"d\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is True\n    assert expansion_order(log) == [\"s\", \"a\"]\n\n\ndef test_shallow_goal_found_before_exploring_deep_branch():\n    nodes, log = build({\n        \"s\": [\"a\", \"b\"],\n        \"a\": [\"c\"],\n        \"b\": [\"g\"],\n        \"c\": [\"d\"],\n        \"d\": [\"e\"],\n        \"e\": [],\n        \"g\": [],\n    })\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is True\n    assert expansion_order(log) == [\"s\", \"a\", \"b\", \"c\"]\n\n\n@pytest.mark.parametrize(\"successors\", [[], (), set()])\ndef test_empty_successor_containers(successors):\n    start = Node(\"s\", successors=successors)\n    goal = Node(\"g\", successors=[])\n    assert breadth_first_search(start, goal) is False\n\n\n@pytest.mark.parametrize(\"container\", [list, tuple, set])\ndef test_successor_container_types(container):\n    goal = Node(\"g\", successors=[])\n    start = Node(\"s\", successors=container([goal]))\n    assert breadth_first_search(start, goal) is True\n\n\ndef test_duplicate_successors():\n    goal = Node(\"g\", successors=[])\n    middle = Node(\"m\", successors=[goal, goal])\n    start = Node(\"s\", successors=[middle, middle])\n    assert breadth_first_search(start, goal) is True\n\n\ndef test_equal_but_distinct_start_is_not_goal():\n    start = EqualNode(\"same\", successors=[])\n    goal = EqualNode(\"same\", successors=[])\n    assert breadth_first_search(start, goal) is False\n\n\ndef test_nodes_with_same_value_are_distinct():\n    start = Node(\"same\", successors=[])\n    goal = Node(\"same\", successors=[])\n    assert breadth_first_search(start, goal) is False\n\n\ndef test_long_chain_reachable_without_recursion_limit():\n    goal = Node(0, successors=[])\n    head = goal\n    for value in range(1, 5000):\n        head = Node(value, successors=[head])\n    assert breadth_first_search(head, goal) is True\n    assert breadth_first_search(goal, head) is False\n\n\ndef test_none_goal_is_unreachable():\n    start = Node(\"s\", successors=[])\n    assert breadth_first_search(start, None) is False\n\n\n@pytest.mark.parametrize(\"bad_start\", [None, 42, object()])\ndef test_start_without_successors_attribute_raises(bad_start):\n    goal = Node(\"g\", successors=[])\n    with pytest.raises(AttributeError):\n        breadth_first_search(bad_start, goal)\n\n\ndef test_non_iterable_successors_raises():\n    start = Node(\"s\", successors=None)\n    goal = Node(\"g\", successors=[])\n    with pytest.raises(TypeError):\n        breadth_first_search(start, goal)\n```",
+    "model": "claude-sonnet-5-5",
+    "input_tokens": 1509,
+    "output_tokens": 4596,
+    "cost_usd": 0.051992,
+    "duration_seconds": 30.718999999997322,
+    "premium_requests": null,
+    "nano_aiu": null
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "test_names": [
+      "test_start_is_goal_without_successors",
+      "test_start_is_goal_does_not_expand",
+      "test_isolated_nodes_unreachable",
+      "test_direct_successor_reachable",
+      "test_edges_are_directed",
+      "test_every_node_in_tree_reachable",
+      "test_reachability_table",
+      "test_goal_reachable_only_through_last_successor",
+      "test_self_loop_unreachable_goal_terminates",
+      "test_cycle_unreachable_goal_terminates",
+      "test_cycle_not_through_start_terminates",
+      "test_goal_reachable_past_cycle",
+      "test_start_is_not_expanded_again",
+      "test_shared_successor_expanded_once",
+      "test_nodes_expanded_in_breadth_first_order",
+      "test_search_stops_when_goal_dequeued",
+      "test_shallow_goal_found_before_exploring_deep_branch",
+      "test_empty_successor_containers",
+      "test_successor_container_types",
+      "test_duplicate_successors",
+      "test_equal_but_distinct_start_is_not_goal",
+      "test_nodes_with_same_value_are_distinct",
+      "test_long_chain_reachable_without_recursion_limit",
+      "test_none_goal_is_unreachable",
+      "test_start_without_successors_attribute_raises",
+      "test_non_iterable_successors_raises"
+    ]
+  },
+  "correct": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_without_successors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_does_not_expand",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_nodes_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[b]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[c]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[d]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[e]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[f]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[a-d-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[b-d-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[d-a-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[c-b-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[a-x-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[x-a-False]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[x-x-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_only_through_last_successor",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_unreachable_goal_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_unreachable_goal_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_not_through_start_terminates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_past_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_not_expanded_again",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shared_successor_expanded_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_expanded_in_breadth_first_order",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_search_stops_when_goal_dequeued",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shallow_goal_found_before_exploring_deep_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[list]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[tuple]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[set]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_start_is_not_goal",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_with_same_value_are_distinct",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reachable_without_recursion_limit",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_none_goal_is_unreachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[bad_start2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_successors_raises",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 0,
+    "timed_out": false,
+    "duration_seconds": 1.7660000000032596,
+    "sandbox_error": null,
+    "log_tail": "...........................................                              [100%]\n43 passed in 0.11s\n"
+  },
+  "coverage": {
+    "num_statements": 14,
+    "covered_lines": 14,
+    "num_branches": 4,
+    "covered_branches": 4,
+    "missing_lines": [],
+    "missing_branches": []
+  },
+  "buggy": {
+    "outcomes": [
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_without_successors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_goal_does_not_expand",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_isolated_nodes_unreachable",
+        "outcome": "failed",
+        "message": "test_generated.py:63: in test_isolated_nodes_unreachable\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_direct_successor_reachable",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_edges_are_directed",
+        "outcome": "failed",
+        "message": "test_generated.py:75: in test_edges_are_directed\n    assert breadth_first_search(goal, start) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[a]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[b]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[c]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[d]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[e]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_every_node_in_tree_reachable[f]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[a-d-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[b-d-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[d-a-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:112: in test_reachability_table\n    assert breadth_first_search(nodes[start], nodes[goal]) is expected\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[c-b-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:112: in test_reachability_table\n    assert breadth_first_search(nodes[start], nodes[goal]) is expected\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[a-x-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:112: in test_reachability_table\n    assert breadth_first_search(nodes[start], nodes[goal]) is expected\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[x-a-False]",
+        "outcome": "failed",
+        "message": "test_generated.py:112: in test_reachability_table\n    assert breadth_first_search(nodes[start], nodes[goal]) is expected\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_reachability_table[x-x-True]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_only_through_last_successor",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_self_loop_unreachable_goal_terminates",
+        "outcome": "failed",
+        "message": "test_generated.py:128: in test_self_loop_unreachable_goal_terminates\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_unreachable_goal_terminates",
+        "outcome": "failed",
+        "message": "test_generated.py:134: in test_cycle_unreachable_goal_terminates\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_cycle_not_through_start_terminates",
+        "outcome": "failed",
+        "message": "test_generated.py:140: in test_cycle_not_through_start_terminates\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_goal_reachable_past_cycle",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_is_not_expanded_again",
+        "outcome": "failed",
+        "message": "test_generated.py:151: in test_start_is_not_expanded_again\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_shared_successor_expanded_once",
+        "outcome": "failed",
+        "message": "test_generated.py:164: in test_shared_successor_expanded_once\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_expanded_in_breadth_first_order",
+        "outcome": "failed",
+        "message": "test_generated.py:179: in test_nodes_expanded_in_breadth_first_order\n    assert breadth_first_search(nodes[\"s\"], nodes[\"g\"]) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_search_stops_when_goal_dequeued",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_shallow_goal_found_before_exploring_deep_branch",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors0]",
+        "outcome": "failed",
+        "message": "test_generated.py:214: in test_empty_successor_containers\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors1]",
+        "outcome": "failed",
+        "message": "test_generated.py:214: in test_empty_successor_containers\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_empty_successor_containers[successors2]",
+        "outcome": "failed",
+        "message": "test_generated.py:214: in test_empty_successor_containers\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[list]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[tuple]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_successor_container_types[set]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_duplicate_successors",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_equal_but_distinct_start_is_not_goal",
+        "outcome": "failed",
+        "message": "test_generated.py:234: in test_equal_but_distinct_start_is_not_goal\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_nodes_with_same_value_are_distinct",
+        "outcome": "failed",
+        "message": "test_generated.py:240: in test_nodes_with_same_value_are_distinct\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_long_chain_reachable_without_recursion_limit",
+        "outcome": "failed",
+        "message": "test_generated.py:249: in test_long_chain_reachable_without_recursion_limit\n    assert breadth_first_search(goal, head) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_none_goal_is_unreachable",
+        "outcome": "failed",
+        "message": "test_generated.py:254: in test_none_goal_is_unreachable\n    assert breadth_first_search(start, None) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque"
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_start_without_successors_attribute_raises[bad_start2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "nodeid": "test_generated.py::test_non_iterable_successors_raises",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "collection_errors": [],
+    "coverage": null,
+    "exit_code": 1,
+    "timed_out": false,
+    "duration_seconds": 1.812999999994645,
+    "sandbox_error": null,
+    "log_tail": "search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque\n__________________ test_equal_but_distinct_start_is_not_goal ___________________\ntest_generated.py:234: in test_equal_but_distinct_start_is_not_goal\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque\n___________________ test_nodes_with_same_value_are_distinct ____________________\ntest_generated.py:240: in test_nodes_with_same_value_are_distinct\n    assert breadth_first_search(start, goal) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque\n______________ test_long_chain_reachable_without_recursion_limit _______________\ntest_generated.py:249: in test_long_chain_reachable_without_recursion_limit\n    assert breadth_first_search(goal, head) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque\n________________________ test_none_goal_is_unreachable _________________________\ntest_generated.py:254: in test_none_goal_is_unreachable\n    assert breadth_first_search(start, None) is False\nbreadth_first_search.py:12: in breadth_first_search\n    node = queue.popleft()\nE   IndexError: pop from an empty deque\n=========================== short test summary info ============================\nFAILED test_generated.py::test_isolated_nodes_unreachable - IndexError: pop f...\nFAILED test_generated.py::test_edges_are_directed - IndexError: pop from an e...\nFAILED test_generated.py::test_reachability_table[d-a-False] - IndexError: po...\nFAILED test_generated.py::test_reachability_table[c-b-False] - IndexError: po...\nFAILED test_generated.py::test_reachability_table[a-x-False] - IndexError: po...\nFAILED test_generated.py::test_reachability_table[x-a-False] - IndexError: po...\nFAILED test_generated.py::test_self_loop_unreachable_goal_terminates - IndexE...\nFAILED test_generated.py::test_cycle_unreachable_goal_terminates - IndexError...\nFAILED test_generated.py::test_cycle_not_through_start_terminates - IndexErro...\nFAILED test_generated.py::test_start_is_not_expanded_again - IndexError: pop ...\nFAILED test_generated.py::test_shared_successor_expanded_once - IndexError: p...\nFAILED test_generated.py::test_nodes_expanded_in_breadth_first_order - IndexE...\nFAILED test_generated.py::test_empty_successor_containers[successors0] - Inde...\nFAILED test_generated.py::test_empty_successor_containers[successors1] - Inde...\nFAILED test_generated.py::test_empty_successor_containers[successors2] - Inde...\nFAILED test_generated.py::test_equal_but_distinct_start_is_not_goal - IndexEr...\nFAILED test_generated.py::test_nodes_with_same_value_are_distinct - IndexErro...\nFAILED test_generated.py::test_long_chain_reachable_without_recursion_limit\nFAILED test_generated.py::test_none_goal_is_unreachable - IndexError: pop fro...\n19 failed, 24 passed in 0.43s\n"
+  }
+}
