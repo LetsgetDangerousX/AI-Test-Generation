@@ -2,9 +2,10 @@
 
 **CS440: Introduction to Artificial Intelligence, Final Project, Group 7**
 
-> **Status:** the agent, the sandbox, the benchmark suite, and the experiment
-> harness are implemented and tested. Experiment results live in `results/`
-> once the experiment has been run; this README contains no results.
+> **Status: complete.** The agent, sandbox, benchmark suite, and experiment
+> harness are implemented and tested, and the experiment has been run on two
+> models. The official results are `results/sonnet-v2/`, `results/haiku-v2/`,
+> and `results/comparison/` (see [Results](#results)).
 
 ## Project overview
 
@@ -84,9 +85,13 @@ See [docs/architecture.md](docs/architecture.md).
 ├── scripts/
 │   ├── import_quixbugs.py  # Rebuilds benchmarks/ from a QuixBugs checkout
 │   ├── run_experiment.py   # Runs the experiment
-│   └── analyze_results.py  # Tables and figures from a run
+│   └── analyze_results.py  # Tables and figures (one run or a comparison)
 ├── tests/                  # Tests for this project's own code
-├── results/                # Experiment outputs (raw and aggregated)
+├── results/
+│   ├── sonnet-v2/          # Official run: Claude Sonnet 5.5
+│   ├── haiku-v2/           # Official run: Claude Haiku 5.5
+│   ├── comparison/         # Official Sonnet vs Haiku comparison
+│   └── sonnet/, haiku/     # Earlier runs, superseded (see Results)
 └── docs/                   # Architecture, experiment design, dev guide
 ```
 
@@ -109,6 +114,11 @@ python -m pip install -r requirements.txt
 python -m pip install -e .
 docker build -t cs440-test-agent-sandbox:1 docker/sandbox
 ```
+
+On **Windows**, set `PYTHONUTF8=1` (for example `$env:PYTHONUTF8 = "1"` in
+PowerShell) before running the agent or the experiment. Without it, Python
+uses the cp1252 code page for text, and prompts containing non-ASCII
+characters can fail with `UnicodeEncodeError: 'charmap'`.
 
 Optional: `cp .env.example .env` to change the model, limits, or repetitions.
 To run the experiment on a separate Claude account, log it in once with
@@ -206,7 +216,7 @@ python scripts/analyze_results.py results/main
 Compare completed model runs with the same benchmarks, approaches, and repetitions:
 
 ```bash
-python scripts/analyze_results.py results/sonnet results/haiku --out results/comparison
+python scripts/analyze_results.py results/sonnet-v2 results/haiku-v2 --out results/comparison
 ```
 
 This writes `comparison.csv`, `comparison.md`, and `fig_comparison.png`, grouped
@@ -229,6 +239,70 @@ records its settings, model, prompt version, sandbox image ID, QuixBugs commit,
 and repository commit in `results/<run-id>/config-*.json`, and keeps every
 prompt, response, generated test file, and sandbox result in `raw/`.
 
+## Results
+
+The report's numbers come from these folders:
+
+| Folder | What it contains |
+| --- | --- |
+| `results/sonnet-v2/` | Claude Sonnet 5.5 (`claude-sonnet-5-5`): 40 programs, manual baseline plus 3 LLM repetitions (160 jobs) |
+| `results/haiku-v2/` | Claude Haiku 5.5 (`claude-haiku-5-5`): same design (160 jobs) |
+| `results/comparison/` | Both models side by side: `comparison.md`, `comparison.csv`, `fig_comparison.png` |
+
+Each run folder holds `records.jsonl` (one row per evaluated suite),
+`analysis/` (summary tables, the paired one-shot vs. iterative sign test, the
+per-attempt curve, LLM cost, figures), `raw/` (every prompt, response,
+generated test file, and sandbox result), `config-*.json`, and
+`fingerprint.json`.
+
+Both official runs were made on one machine, from commit `83f41ae`, with the
+same sandbox image (`sha256:02fc58175248…`), Python 3.12.1, prompt version
+`v1`, and default settings (3 repetitions, up to 3 revisions, 30 mutants per
+program, 3 s per-test timeout). To reproduce them:
+
+```bash
+TEST_AGENT_LLM_MODEL=claude-sonnet-5-5 python scripts/run_experiment.py --run-id sonnet-v2
+TEST_AGENT_LLM_MODEL=claude-haiku-5-5  python scripts/run_experiment.py --run-id haiku-v2
+python scripts/analyze_results.py results/sonnet-v2
+python scripts/analyze_results.py results/haiku-v2
+python scripts/analyze_results.py results/sonnet-v2 results/haiku-v2 --out results/comparison
+```
+
+LLM output is not deterministic, so a new run gives similar but not
+identical numbers. The raw outputs make every metric recomputable without
+new LLM calls.
+
+`results/sonnet/` and `results/haiku/` are earlier runs, kept for
+transparency and **not used in the report**. They were made on different
+machines, sandbox images, and code revisions (the Sonnet run predates the
+fingerprint and the resume-safety fixes), so they are not comparable with
+each other.
+
+### Known limitations of the official runs
+
+- **Record cap (Haiku only).** The sandbox driver keeps at most 3,000 result
+  records (999 tests). Suites with more tests had every test after the 999th
+  marked `crashed`. This affected 4 Haiku one-shot suites (`to_base` rep 2,
+  `bitcount` rep 1, `get_factors` reps 0 and 2) and one intermediate attempt.
+  Haiku's one-shot validity (0.937) is therefore a lower bound; if all
+  truncated tests had passed it would be about 0.946. In those 4 runs the
+  feedback loop also saw these false crashes. Final iterative suites and all
+  Sonnet suites stayed under the cap and are unaffected.
+- **Retried jobs.** `results/haiku-v2/errors.jsonl` lists two jobs
+  (`levenshtein` rep 2, `lcs_length` rep 1) that failed with a Windows
+  encoding error (`UnicodeEncodeError: 'charmap'`). They were re-run and
+  completed; all 160 jobs have results.
+- **"-dirty" commit flag.** Every run's config records the commit with
+  `-dirty`. The script counts the run's own new, untracked `results/<run-id>/`
+  folder as a change; the code itself was at the recorded commit.
+- **Timing-sensitive manual case.** One slow QuixBugs `levenshtein` case
+  passes or hits the 3 s per-test limit depending on the machine. This is why
+  the manual validity is 0.990 in the official runs and 0.994 in the earlier
+  Sonnet run.
+- Broader threats to validity (data contamination, the manual-test ceiling,
+  equivalent mutants, no temperature control in the CLI) are discussed in
+  [docs/experiment_design.md](docs/experiment_design.md).
+
 ## Evaluation method
 
 Each approach's suite runs in the same sandbox against the correct program,
@@ -250,7 +324,7 @@ See [docs/experiment_design.md](docs/experiment_design.md).
 
 ## Documentation
 
-- [TASKS.md](TASKS.md): what's left and who does what (start here)
+- [TASKS.md](TASKS.md): team task list and code map
 - [docs/architecture.md](docs/architecture.md): component design and data flow
 - [docs/experiment_design.md](docs/experiment_design.md): methodology
 - [docs/development_guide.md](docs/development_guide.md): workflow and checklist
