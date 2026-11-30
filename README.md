@@ -2,6 +2,8 @@
 
 **CS440: Introduction to Artificial Intelligence, Final Project, Group 7**
 
+https://github.com/sambrossard/CS440-FInal-Project.git
+
 > **Status: complete.** The agent, sandbox, benchmark suite, and experiment
 > harness are implemented and tested, and the experiment has been run on two
 > models. The official results are `results/sonnet-v2/`, `results/haiku-v2/`,
