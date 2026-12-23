@@ -1,4 +1,4 @@
-# CS440 AI Test Generation Agent
+# AI Test Generation Agent
 
 **CS440: Introduction to Artificial Intelligence, Final Project, Group 7**
 
