@@ -1,5 +1,9 @@
 # AI Test Generation Agent
 
+**[Read the paper (PDF)](paper/AI-Test-Generation-Paper.pdf)**
+
+*When Execution Feedback Matters: Iterative Unit Test Generation with Claude Sonnet and Haiku on QuixBugs*
+by Amber Ferrell, Samuel Brossard, and David Hart, Colorado State University
 
 > **Status: complete.** The agent, sandbox, benchmark suite, and experiment
 > harness are implemented and tested, and the experiment has been run on two
